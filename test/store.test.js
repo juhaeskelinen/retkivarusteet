@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -47,7 +47,7 @@ test('added items survive closing and reopening the database', () => {
   const store = open();
   const tent = store.add({
     name: '  Teltta ',
-    category: 'Majoitus',
+    categories: ['Majoitus'],
     brand: 'Hilleberg Akto',
     weightGrams: 1700,
     location: 'Häkkivarasto',
@@ -63,7 +63,7 @@ test('added items survive closing and reopening the database', () => {
     {
       id: 1,
       name: 'Teltta',
-      category: 'Majoitus',
+      categories: ['Majoitus'],
       brand: 'Hilleberg Akto',
       weightGrams: 1700,
       quantity: 1,
@@ -72,12 +72,14 @@ test('added items survive closing and reopening the database', () => {
       price: 599.9,
       notes: 'Kiilat pussissa',
       partOf: null,
+      isAbstract: false,
+      photos: [],
       usedWith: [],
     },
     {
       id: 2,
       name: 'Lusikka',
-      category: '',
+      categories: [],
       brand: '',
       weightGrams: null,
       quantity: 2,
@@ -86,6 +88,8 @@ test('added items survive closing and reopening the database', () => {
       price: 4,
       notes: '',
       partOf: null,
+      isAbstract: false,
+      photos: [],
       usedWith: [],
     },
   ]);
@@ -132,6 +136,9 @@ test('invalid items are rejected and nothing is stored', () => {
     { name: 'Teltta', partOf: 'Kamina' },
     { name: 'Teltta', usedWith: 2 },
     { name: 'Teltta', usedWith: [0] },
+    { name: 'Teltta', categories: 'talvi' },
+    { name: 'Teltta', categories: ['talvi', 5] },
+    { name: 'Teltta', categories: ['vakiovaruste, talvi'] },
     null,
   ];
 
@@ -139,6 +146,209 @@ test('invalid items are rejected and nothing is stored', () => {
     assert.throws(() => store.add(item), ValidationError, JSON.stringify(item));
   }
   assert.deepEqual(store.list(), []);
+});
+
+test('an item can be in several categories, and update replaces them', () => {
+  const store = open();
+  const crampons = store.add({ name: 'Jääraudat', categories: [' talvi ', 'vakiovaruste', 'talvi', ''] });
+  store.add({ name: 'Naskalit', categories: ['talvi'] });
+
+  assert.deepEqual(crampons.categories, ['talvi', 'vakiovaruste']);
+
+  store.update(1, { name: 'Jääraudat', categories: ['kiipeily'] });
+  store.remove(2);
+
+  assert.deepEqual(reopen().list().map(item => [item.name, item.categories]), [['Jääraudat', ['kiipeily']]]);
+});
+
+const png = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
+const jpeg = Uint8Array.from([0xff, 0xd8, 0xff, 0xe0, 4, 5]);
+const webp = Uint8Array.from([...Buffer.from('RIFF'), 0, 0, 0, 0, ...Buffer.from('WEBP'), 6]);
+
+test('photos are listed with their item and read one at a time', () => {
+  const store = open();
+  store.add({ name: 'Teltta' });
+  store.add({ name: 'Keitin' });
+  const product = store.addPhoto(1, png, '  Tuotekuva ');
+  const receipt = store.addPhoto(1, jpeg, 'Ostokuitti');
+  store.addPhoto(2, webp);
+
+  assert.deepEqual([product, receipt], [{ id: 1, caption: 'Tuotekuva' }, { id: 2, caption: 'Ostokuitti' }]);
+  assert.deepEqual(store.updatePhoto(2, { caption: 'Kuitti 2021' }), { id: 2, caption: 'Kuitti 2021' });
+  assert.equal(store.removePhoto(1), true);
+
+  const reopened = reopen();
+  assert.deepEqual(reopened.list().map(item => [item.name, item.photos]), [
+    ['Teltta', [{ id: 2, caption: 'Kuitti 2021' }]],
+    ['Keitin', [{ id: 3, caption: '' }]],
+  ]);
+  const read = reopened.getPhoto(2);
+  assert.equal(read.mediaType, 'image/jpeg');
+  assert.deepEqual([...read.content], [...jpeg]);
+  assert.equal(reopened.getPhoto(3).mediaType, 'image/webp');
+});
+
+test('a photo needs an existing item and an image file', () => {
+  const store = open();
+  store.add({ name: 'Teltta' });
+
+  assert.equal(store.addPhoto(99, png, 'Tuotekuva'), null);
+  for (const content of [new TextEncoder().encode('ei kuva'), new Uint8Array(), 'kuva', null]) {
+    assert.throws(() => store.addPhoto(1, content, 'Tuotekuva'), ValidationError);
+  }
+  assert.throws(() => store.addPhoto(1, png, 5), ValidationError);
+  assert.equal(store.getPhoto(1), null);
+  assert.equal(store.updatePhoto(1, { caption: 'Kuitti' }), null);
+  assert.equal(store.removePhoto(1), false);
+  assert.deepEqual(store.list()[0].photos, []);
+});
+
+test('removing an item removes its photos and those of its parts', () => {
+  const store = open();
+  store.add({ name: 'Teltta' });
+  store.add({ name: 'Salko', partOf: 1 });
+  store.add({ name: 'Keitin' });
+  store.addPhoto(1, png, 'Tuotekuva');
+  store.addPhoto(2, png, 'Tuotekuva');
+  store.addPhoto(3, png, 'Tuotekuva');
+
+  store.remove(1);
+
+  assert.deepEqual([store.getPhoto(1), store.getPhoto(2)], [null, null]);
+  assert.deepEqual(store.list().map(item => [item.name, item.photos]), [['Keitin', [{ id: 3, caption: 'Tuotekuva' }]]]);
+});
+
+// The structure of version 1, as it was created in databases that are in use. It never changes.
+const versionOneSchema = `
+  CREATE TABLE items (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL CHECK (trim(name) <> ''),
+    category TEXT NOT NULL DEFAULT '',
+    brand TEXT NOT NULL DEFAULT '',
+    weight_grams INTEGER CHECK (weight_grams >= 0),
+    quantity INTEGER NOT NULL DEFAULT 1 CHECK (quantity >= 0),
+    location TEXT NOT NULL DEFAULT '',
+    purchased TEXT CHECK (purchased IS date(purchased)),
+    price REAL CHECK (price >= 0),
+    notes TEXT NOT NULL DEFAULT '',
+    part_of INTEGER REFERENCES items (id) ON DELETE CASCADE CHECK (part_of <> id)
+  ) STRICT;
+  CREATE INDEX items_part_of ON items (part_of);
+  CREATE TABLE links (
+    item_id INTEGER NOT NULL REFERENCES items (id) ON DELETE CASCADE,
+    other_id INTEGER NOT NULL REFERENCES items (id) ON DELETE CASCADE,
+    PRIMARY KEY (item_id, other_id),
+    CHECK (item_id < other_id)
+  ) STRICT, WITHOUT ROWID;
+  CREATE INDEX links_other ON links (other_id);
+  PRAGMA user_version = 1;
+`;
+
+test('a version 1 database is upgraded, keeping a copy of it as it was', () => {
+  mkdirSync(path.dirname(file), { recursive: true });
+  editDirectly(`${versionOneSchema}
+    INSERT INTO items (id, name, category, brand, weight_grams, part_of) VALUES
+      (1, 'Jääraudat', 'vakiovaruste, talvi', 'Petzl', 800, NULL),
+      (2, 'Teltta', ' yöpyminen ', '', NULL, NULL),
+      (3, 'Kiila', '', '', 15, 2),
+      (4, 'Naskalit', 'talvi,,talvi , "jää"', '', NULL, NULL);
+    INSERT INTO links (item_id, other_id) VALUES (1, 4);
+  `);
+
+  const store = open();
+
+  assert.equal(store.upgradedFrom, 1);
+  assert.deepEqual(store.list().map(item => [item.id, item.name, item.categories, item.brand, item.weightGrams, item.partOf, item.usedWith]), [
+    [1, 'Jääraudat', ['talvi', 'vakiovaruste'], 'Petzl', 800, null, [4]],
+    [2, 'Teltta', ['yöpyminen'], '', null, null, []],
+    [3, 'Kiila', [], '', 15, 2, []],
+    [4, 'Naskalit', ['"jää"', 'talvi'], '', null, null, [1]],
+  ]);
+
+  const before = new DatabaseSync(`${file}.v1.bak`, { readOnly: true });
+  try {
+    assert.equal(before.prepare('PRAGMA user_version').get().user_version, 1);
+    assert.equal(before.prepare('SELECT category FROM items WHERE id = 1').get().category, 'vakiovaruste, talvi');
+  } finally {
+    before.close();
+  }
+
+  assert.equal(reopen().upgradedFrom, null);
+});
+
+// The structure of version 3, as the upgrades above left it in databases that are in use.
+const versionThreeSchema = `
+  CREATE TABLE items (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL CHECK (trim(name) <> ''),
+    brand TEXT NOT NULL DEFAULT '',
+    weight_grams INTEGER CHECK (weight_grams >= 0),
+    quantity INTEGER NOT NULL DEFAULT 1 CHECK (quantity >= 0),
+    location TEXT NOT NULL DEFAULT '',
+    purchased TEXT CHECK (purchased IS date(purchased)),
+    price REAL CHECK (price >= 0),
+    notes TEXT NOT NULL DEFAULT '',
+    part_of INTEGER REFERENCES items (id) ON DELETE CASCADE CHECK (part_of <> id)
+  ) STRICT;
+  CREATE INDEX items_part_of ON items (part_of);
+  CREATE TABLE links (
+    item_id INTEGER NOT NULL REFERENCES items (id) ON DELETE CASCADE,
+    other_id INTEGER NOT NULL REFERENCES items (id) ON DELETE CASCADE,
+    PRIMARY KEY (item_id, other_id),
+    CHECK (item_id < other_id)
+  ) STRICT, WITHOUT ROWID;
+  CREATE INDEX links_other ON links (other_id);
+  CREATE TABLE item_categories (
+    item_id INTEGER NOT NULL REFERENCES items (id) ON DELETE CASCADE,
+    category TEXT NOT NULL CHECK (category <> '' AND category = trim(category) AND instr(category, ',') = 0),
+    PRIMARY KEY (item_id, category)
+  ) STRICT, WITHOUT ROWID;
+  CREATE TABLE photos (
+    id INTEGER PRIMARY KEY,
+    item_id INTEGER NOT NULL REFERENCES items (id) ON DELETE CASCADE,
+    caption TEXT NOT NULL DEFAULT '',
+    media_type TEXT NOT NULL CHECK (media_type IN ('image/jpeg', 'image/png', 'image/webp')),
+    content BLOB NOT NULL CHECK (length(content) > 0)
+  ) STRICT;
+  CREATE INDEX photos_item ON photos (item_id);
+  PRAGMA user_version = 3;
+`;
+
+test('a version 3 database is upgraded: its items are not abstract, and everything else is kept', () => {
+  mkdirSync(path.dirname(file), { recursive: true });
+  editDirectly(`${versionThreeSchema}
+    INSERT INTO items (id, name, weight_grams, part_of) VALUES (1, 'Hyttysteltta', 900, NULL), (2, 'Kiila', 15, 1);
+    INSERT INTO item_categories (item_id, category) VALUES (1, 'yöpyminen');
+    INSERT INTO photos (item_id, caption, media_type, content) VALUES (1, 'Tuotekuva', 'image/png', x'89504e47');
+  `);
+
+  const store = open();
+
+  assert.equal(store.upgradedFrom, 3);
+  assert.deepEqual(
+    store.list().map(item => [item.id, item.name, item.weightGrams, item.partOf, item.categories, item.photos, item.isAbstract]),
+    [
+      [1, 'Hyttysteltta', 900, null, ['yöpyminen'], [{ id: 1, caption: 'Tuotekuva' }], false],
+      [2, 'Kiila', 15, 1, [], [], false],
+    ],
+  );
+  assert.equal(existsSync(`${file}.v3.bak`), true);
+});
+
+test('an item can be abstract, and it is used with others like any item', () => {
+  const store = open();
+  store.add({ name: 'Hyttysteltta' });
+  const tarp = store.add({ name: 'tarppi', isAbstract: true, weightGrams: 450, usedWith: [1] });
+
+  assert.equal(tarp.isAbstract, true);
+  const reopened = reopen();
+  assert.deepEqual(reopened.list().map(item => [item.name, item.isAbstract, item.weightGrams, item.usedWith]), [
+    ['Hyttysteltta', false, null, [2]],
+    ['tarppi', true, 450, [1]],
+  ]);
+  assert.equal(reopened.update(2, { name: 'tarppi' }).isAbstract, false);
+  assert.throws(() => reopened.add({ name: 'tarppi', isAbstract: 'kyllä' }), ValidationError);
+  assert.throws(() => editDirectly("INSERT INTO items (name, is_abstract) VALUES ('tarppi', 2)"), /constraint/i);
 });
 
 test('parts point to their whole and a link shows on both items', () => {

@@ -10,7 +10,7 @@ import { DataFileError, GearStore } from '../src/store.js';
 const firstVersionFile = JSON.stringify({
   items: [
     { id: 1, name: 'Istuinalusta', category: 'vakiovaruste', brand: 'vihreä', weightGrams: null, quantity: 1, location: '', purchased: null, price: null, notes: '' },
-    { id: 3, name: 'kaminateltta', category: 'yöpyminen', brand: '', weightGrams: 5200, quantity: 2, location: 'varasto', purchased: '2020-06-01', price: 349.5, notes: 'kotateltta' },
+    { id: 3, name: 'kaminateltta', category: 'yöpyminen, talvi', brand: '', weightGrams: 5200, quantity: 2, location: 'varasto', purchased: '2020-06-01', price: 349.5, notes: 'kotateltta' },
   ],
 }, null, 2);
 
@@ -33,9 +33,9 @@ test('the JSON database next to an empty database is imported and set aside', ()
   writeFileSync(json, `\uFEFF${firstVersionFile}`);
 
   assert.deepEqual(importLegacyJson(store), { count: 2, from: json, keptAs: `${json}.imported` });
-  assert.deepEqual(store.list().map(item => [item.id, item.name, item.weightGrams, item.quantity, item.purchased, item.price, item.partOf, item.usedWith]), [
-    [1, 'Istuinalusta', null, 1, null, null, null, []],
-    [3, 'kaminateltta', 5200, 2, '2020-06-01', 349.5, null, []],
+  assert.deepEqual(store.list().map(item => [item.id, item.name, item.categories, item.weightGrams, item.quantity, item.purchased, item.price, item.partOf, item.usedWith]), [
+    [1, 'Istuinalusta', ['vakiovaruste'], null, 1, null, null, null, []],
+    [3, 'kaminateltta', ['talvi', 'yöpyminen'], 5200, 2, '2020-06-01', 349.5, null, []],
   ]);
   assert.equal(existsSync(json), false);
   assert.equal(readFileSync(`${json}.imported`, 'utf8'), `\uFEFF${firstVersionFile}`);

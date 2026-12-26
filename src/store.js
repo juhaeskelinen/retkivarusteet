@@ -30,12 +30,43 @@ const migrations = [
      CHECK (item_id < other_id)
    ) STRICT, WITHOUT ROWID;
    CREATE INDEX links_other ON links (other_id);`,
+
+  // An item can be in several categories. The old single value is split at commas, because that is how
+  // several categories were typed into it.
+  `CREATE TABLE item_categories (
+     item_id INTEGER NOT NULL REFERENCES items (id) ON DELETE CASCADE,
+     category TEXT NOT NULL CHECK (category <> '' AND category = trim(category) AND instr(category, ',') = 0),
+     PRIMARY KEY (item_id, category)
+   ) STRICT, WITHOUT ROWID;
+
+   INSERT OR IGNORE INTO item_categories (item_id, category)
+   SELECT items.id, trim(part.value)
+   FROM items, json_each('[' || replace(json_quote(items.category), ',', '","') || ']') AS part
+   WHERE trim(part.value) <> '';
+
+   ALTER TABLE items DROP COLUMN category;`,
+
+  // Photos of an item, such as the product and the receipt. The image is kept in the database, so that the
+  // database stays one file and the photos go when the item goes.
+  `CREATE TABLE photos (
+     id INTEGER PRIMARY KEY,
+     item_id INTEGER NOT NULL REFERENCES items (id) ON DELETE CASCADE,
+     caption TEXT NOT NULL DEFAULT '',
+     media_type TEXT NOT NULL CHECK (media_type IN ('image/jpeg', 'image/png', 'image/webp')),
+     content BLOB NOT NULL CHECK (length(content) > 0)
+   ) STRICT;
+   CREATE INDEX photos_item ON photos (item_id);`,
+
+  // An abstract item stands for any item of its kind, such as "some tarp". It is not a thing in the store.
+  `ALTER TABLE items ADD COLUMN is_abstract INTEGER NOT NULL DEFAULT 0 CHECK (is_abstract IN (0, 1));`,
 ];
 
-const columnNames = ['name', 'category', 'brand', 'weight_grams', 'quantity', 'location', 'purchased', 'price', 'notes', 'part_of'];
+const columnNames = [
+  'name', 'brand', 'weight_grams', 'quantity', 'location', 'purchased', 'price', 'notes', 'part_of', 'is_abstract',
+];
 const columnValues = item => [
-  item.name, item.category, item.brand, item.weightGrams, item.quantity,
-  item.location, item.purchased, item.price, item.notes, item.partOf,
+  item.name, item.brand, item.weightGrams, item.quantity,
+  item.location, item.purchased, item.price, item.notes, item.partOf, item.isAbstract ? 1 : 0,
 ];
 const placeholders = count => Array(count).fill('?').join(', ');
 
@@ -71,6 +102,12 @@ function price(value) {
   return Math.round(value * 100) / 100;
 }
 
+function flag(value, label) {
+  if (value === undefined || value === null) return false;
+  if (typeof value !== 'boolean') throw new ValidationError(`${label} pitää olla tosi tai epätosi.`);
+  return value;
+}
+
 function reference(value, label) {
   if (!Number.isInteger(value) || value < 1) throw new ValidationError(`${label} pitää olla varusteen id.`);
   return value;
@@ -84,6 +121,26 @@ function references(value) {
   return [...new Set(value.map(id => reference(id, 'Yhdessä käytettävän varusteen (usedWith)')))];
 }
 
+function categories(value) {
+  if (value === undefined || value === null) return [];
+  if (!Array.isArray(value) || value.some(name => typeof name !== 'string')) {
+    throw new ValidationError('Kategorioiden (categories) pitää olla lista tekstejä.');
+  }
+  if (value.some(name => name.includes(','))) throw new ValidationError('Kategorian nimessä ei voi olla pilkkua.');
+  return [...new Set(value.map(name => name.trim()).filter(Boolean))];
+}
+
+const startsWith = (bytes, signature, offset = 0) => signature.every((byte, index) => bytes[offset + index] === byte);
+const ascii = word => [...word].map(letter => letter.charCodeAt(0));
+
+/** Tells the image format from the first bytes of the file, or returns null when it is not a known one. */
+function imageType(bytes) {
+  if (startsWith(bytes, [0xff, 0xd8, 0xff])) return 'image/jpeg';
+  if (startsWith(bytes, [0x89, ...ascii('PNG'), 0x0d, 0x0a, 0x1a, 0x0a])) return 'image/png';
+  if (startsWith(bytes, ascii('RIFF')) && startsWith(bytes, ascii('WEBP'), 8)) return 'image/webp';
+  return null;
+}
+
 /** Returns the stored fields of an item, without id, or throws ValidationError. */
 export function normalizeItem(input) {
   if (input === null || typeof input !== 'object' || Array.isArray(input)) {
@@ -93,7 +150,6 @@ export function normalizeItem(input) {
   if (!name) throw new ValidationError('Nimi on pakollinen.');
   return {
     name,
-    category: text(input.category, 'Kategorian'),
     brand: text(input.brand, 'Merkin'),
     weightGrams: input.weightGrams == null ? null : wholeNumber(input.weightGrams, 'Painon'),
     quantity: input.quantity == null ? 1 : wholeNumber(input.quantity, 'Määrän'),
@@ -102,13 +158,16 @@ export function normalizeItem(input) {
     price: input.price == null ? null : price(input.price),
     notes: text(input.notes, 'Huomautusten'),
     partOf: input.partOf == null ? null : reference(input.partOf, 'Kokonaisuuden (partOf)'),
+    isAbstract: flag(input.isAbstract, 'Abstraktin varusteen merkinnän (isAbstract)'),
+    categories: categories(input.categories),
     usedWith: references(input.usedWith),
   };
 }
 
 /**
- * The database is one SQLite file. Parts point to their whole with items.part_of, and a link between
- * two items used together is one row in links. Items are returned with usedWith listing the link on both.
+ * The database is one SQLite file. Parts point to their whole with items.part_of, the categories of an
+ * item are rows in item_categories, and a link between two items used together is one row in links.
+ * Items are returned with their categories and with usedWith listing the link on both items.
  */
 export class GearStore {
   #db;
@@ -145,6 +204,7 @@ export class GearStore {
         .prepare(`INSERT INTO items (${columnNames.join(', ')}) VALUES (${placeholders(columnNames.length)})`)
         .run(...columnValues(fields));
       const id = Number(lastInsertRowid);
+      this.#setCategories(id, fields.categories);
       this.#setLinks(id, fields.usedWith);
       return this.#read().find(item => item.id === id);
     });
@@ -158,14 +218,55 @@ export class GearStore {
       this.#checkReferences(id, fields);
       const assignments = columnNames.map(column => `${column} = ?`).join(', ');
       this.#db.prepare(`UPDATE items SET ${assignments} WHERE id = ?`).run(...columnValues(fields), id);
+      this.#setCategories(id, fields.categories);
       this.#setLinks(id, fields.usedWith);
       return this.#read().find(item => item.id === id);
     });
   }
 
-  /** Removes the item; the database removes its parts and links with it. Returns false when the id is unknown. */
+  /**
+   * Removes the item; the database removes its parts, categories, photos and links with it. Returns false
+   * when the id is unknown.
+   */
   remove(id) {
     return this.#transaction(() => this.#db.prepare('DELETE FROM items WHERE id = ?').run(id).changes > 0);
+  }
+
+  /**
+   * Stores a photo of an item from the bytes of a JPEG, PNG or WebP file. Returns its id and caption, or
+   * null when the item is unknown.
+   */
+  addPhoto(itemId, content, caption) {
+    const mediaType = content instanceof Uint8Array ? imageType(content) : null;
+    if (!mediaType) throw new ValidationError('Tiedosto ei ole JPEG-, PNG- tai WebP-kuva.');
+    const title = text(caption, 'Kuvatekstin');
+    return this.#transaction(() => {
+      if (!this.#exists(itemId)) return null;
+      const { lastInsertRowid } = this.#db
+        .prepare('INSERT INTO photos (item_id, caption, media_type, content) VALUES (?, ?, ?, ?)')
+        .run(itemId, title, mediaType, content);
+      return { id: Number(lastInsertRowid), caption: title };
+    });
+  }
+
+  /** Returns the image as { mediaType, content }, or null when the id is unknown. */
+  getPhoto(id) {
+    const row = this.#db.prepare('SELECT media_type AS mediaType, content FROM photos WHERE id = ?').get(id);
+    return row ? { ...row } : null;
+  }
+
+  /** Changes the caption. Returns the photo's id and caption, or null when the id is unknown. */
+  updatePhoto(id, input) {
+    const caption = text(input?.caption, 'Kuvatekstin');
+    return this.#transaction(() => {
+      const changed = this.#db.prepare('UPDATE photos SET caption = ? WHERE id = ?').run(caption, id).changes > 0;
+      return changed ? { id, caption } : null;
+    });
+  }
+
+  /** Returns false when the id is unknown. */
+  removePhoto(id) {
+    return this.#transaction(() => this.#db.prepare('DELETE FROM photos WHERE id = ?').run(id).changes > 0);
   }
 
   /**
@@ -189,6 +290,7 @@ export class GearStore {
         `INSERT INTO items (id, ${columnNames.join(', ')}) VALUES (${placeholders(columnNames.length + 1)})`,
       );
       for (const item of items) insert.run(item.id, ...columnValues(item));
+      for (const item of items) this.#setCategories(item.id, item.categories);
       const link = this.#db.prepare('INSERT OR IGNORE INTO links (item_id, other_id) VALUES (?, ?)');
       for (const item of items) {
         for (const other of item.usedWith) link.run(Math.min(item.id, other), Math.max(item.id, other));
@@ -200,7 +302,10 @@ export class GearStore {
 
   /** Writes a consistent copy of the database next to it, replacing the previous copy. Returns its path. */
   backup() {
-    const copy = `${this.file}.bak`;
+    return this.#copyTo(`${this.file}.bak`);
+  }
+
+  #copyTo(copy) {
     rmSync(copy, { force: true });
     this.#db.prepare('VACUUM INTO ?').run(copy);
     return copy;
@@ -211,6 +316,10 @@ export class GearStore {
     if (version > migrations.length) {
       throw new DataFileError(`Tietokanta ${this.file} on tehty ohjelman uudemmalla versiolla.`);
     }
+    this.version = migrations.length;
+    this.upgradedFrom = version > 0 && version < migrations.length ? version : null;
+    // A structure change cannot be undone, so the database is kept as it was before the upgrade.
+    if (this.upgradedFrom !== null) this.#copyTo(`${this.file}.v${version}.bak`);
     for (let next = version; next < migrations.length; next++) {
       this.#transaction(() => {
         this.#db.exec(migrations[next]);
@@ -243,20 +352,41 @@ export class GearStore {
   }
 
   #read() {
+    const append = (lists, id, value) => lists.set(id, [...(lists.get(id) ?? []), value]);
+    const categories = new Map();
+    for (const row of this.#db.prepare('SELECT item_id, category FROM item_categories ORDER BY category').all()) {
+      append(categories, row.item_id, row.category);
+    }
     const usedWith = new Map();
-    const link = (from, to) => usedWith.set(from, [...(usedWith.get(from) ?? []), to]);
     for (const row of this.#db.prepare('SELECT item_id, other_id FROM links').all()) {
-      link(row.item_id, row.other_id);
-      link(row.other_id, row.item_id);
+      append(usedWith, row.item_id, row.other_id);
+      append(usedWith, row.other_id, row.item_id);
+    }
+    // Only what is needed to list the photos; the images are read one at a time with getPhoto.
+    const photos = new Map();
+    for (const row of this.#db.prepare('SELECT id, item_id, caption FROM photos ORDER BY id').all()) {
+      append(photos, row.item_id, { id: row.id, caption: row.caption });
     }
     return this.#db
       .prepare(
-        `SELECT id, name, category, brand, weight_grams AS weightGrams, quantity, location, purchased, price,
-                notes, part_of AS partOf
+        `SELECT id, name, brand, weight_grams AS weightGrams, quantity, location, purchased, price,
+                notes, part_of AS partOf, is_abstract AS isAbstract
          FROM items ORDER BY id`,
       )
       .all()
-      .map(row => ({ ...row, usedWith: (usedWith.get(row.id) ?? []).sort((a, b) => a - b) }));
+      .map(row => ({
+        ...row,
+        isAbstract: row.isAbstract === 1,
+        categories: categories.get(row.id) ?? [],
+        photos: photos.get(row.id) ?? [],
+        usedWith: (usedWith.get(row.id) ?? []).sort((a, b) => a - b),
+      }));
+  }
+
+  #setCategories(id, names) {
+    this.#db.prepare('DELETE FROM item_categories WHERE item_id = ?').run(id);
+    const insert = this.#db.prepare('INSERT INTO item_categories (item_id, category) VALUES (?, ?)');
+    for (const name of names) insert.run(id, name);
   }
 
   #exists(id) {

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -13,6 +14,7 @@ const script = path.join(import.meta.dirname, '..', 'src', 'dump.js');
 const expected = {
   schemaVersion: 7,
   tables: {
+    files: [{ id: 1, content: { bytes: 3, sha256: createHash('sha256').update(Buffer.from([1, 2, 3])).digest('hex') } }],
     gear: [
       { id: 1, name: 'Teltta', weight: null },
       { id: 2, name: 'Kamiina, häkä & "öljy"', weight: 6.5 },
@@ -37,6 +39,8 @@ beforeEach(() => {
     CREATE TABLE gear (id INTEGER PRIMARY KEY, name TEXT, weight REAL);
     CREATE TABLE pairs (a INTEGER, b INTEGER, PRIMARY KEY (a, b)) WITHOUT ROWID;
     CREATE TABLE "odd ""name" (note TEXT);
+    CREATE TABLE files (id INTEGER PRIMARY KEY, content BLOB);
+    INSERT INTO files VALUES (1, x'010203');
     INSERT INTO gear VALUES (2, 'Kamiina, häkä & "öljy"', 6.5), (1, 'Teltta', NULL);
     INSERT INTO pairs VALUES (2, 1), (1, 3), (1, 2);
     INSERT INTO "odd ""name" VALUES ('b'), ('a');

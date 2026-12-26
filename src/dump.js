@@ -8,10 +8,12 @@
 //
 // Vedoksessa ovat tietokannan rakenneversio ja kaikki taulut riveineen sellaisina kuin ne ovat
 // tietokannassa, joten vedos seuraa rakenteen muutoksia itsestään. Rivit ovat pääavaimen mukaisessa
-// järjestyksessä, joten kaksi vedosta voi verrata keskenään rivi riviltä.
+// järjestyksessä, joten kaksi vedosta voi verrata keskenään rivi riviltä. Binääridatan, kuten kuvien,
+// tilalla on sen koko ja SHA-256-tiiviste: { "bytes": 123456, "sha256": "…" }.
 //
 // Tietokanta avataan vain lukemista varten, ja vedoksen voi ottaa ohjelman ollessa käynnissä.
 
+import { createHash } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -19,6 +21,14 @@ import { parseArgs } from 'node:util';
 
 const usage = 'Käyttö: node src/dump.js [--data <tiedosto>] [--out <tiedosto>]';
 const quote = name => `"${name.replaceAll('"', '""')}"`;
+
+/** Binary values would drown the dump, so each is replaced with its size and hash, which still show changes. */
+function readable(row) {
+  const summary = bytes => ({ bytes: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') });
+  return Object.fromEntries(
+    Object.entries(row).map(([column, value]) => [column, value instanceof Uint8Array ? summary(value) : value]),
+  );
+}
 
 /** Returns the schema version and every table of the database with its rows, without changing the file. */
 export function dumpDatabase(file) {
@@ -34,7 +44,7 @@ export function dumpDatabase(file) {
     for (const { name } of names) {
       const key = db.prepare('SELECT name FROM pragma_table_info(?) WHERE pk > 0 ORDER BY pk').all(name);
       const order = key.length ? key.map(column => quote(column.name)).join(', ') : 'rowid';
-      tables[name] = db.prepare(`SELECT * FROM ${quote(name)} ORDER BY ${order}`).all();
+      tables[name] = db.prepare(`SELECT * FROM ${quote(name)} ORDER BY ${order}`).all().map(readable);
     }
     db.exec('COMMIT');
     return { schemaVersion, tables };
