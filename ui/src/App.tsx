@@ -24,12 +24,14 @@ import {
   type Item,
   type Sort,
   type Summary,
-  allCategories,
+  allAttributes,
   allParts,
   createInventory,
+  defaultSort,
   foldRows,
   summarize,
   visibleRows,
+  wholesAbove,
 } from './model.ts';
 
 const useStyles = makeStyles({
@@ -72,14 +74,12 @@ function watchColorScheme(notify: () => void) {
   return () => query.removeEventListener('change', notify);
 }
 
-function summaryText({ shown, total, pieces, grams, withoutWeight, value, abstract }: Summary) {
+function summaryText({ shown, total, pieces, grams, withoutWeight, value }: Summary) {
   return [
     `${shown === total ? total : `${shown} / ${total}`} ${total === 1 ? 'varuste' : 'varustetta'}`,
     `${integers.format(pieces)} kpl`,
     kilograms.format(grams / 1000) + (withoutWeight ? ` (paino puuttuu: ${withoutWeight})` : ''),
     euros.format(value),
-    // The abstract rows are in the list but not in the figures, which would otherwise look wrong.
-    ...(abstract ? [`lisäksi abstrakteja: ${abstract}`] : []),
   ].join(' · ');
 }
 
@@ -104,17 +104,17 @@ export function App() {
   const [dataFile, setDataFile] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
-  const [chosenCategory, setChosenCategory] = useState<string | null>(null);
-  const [sort, setSort] = useState<Sort>({ key: 'name', descending: false });
-  // The wholes whose parts are closed in the list. Everything is open until the page is loaded again.
-  const [closed, setClosed] = useState<ReadonlySet<number>>(new Set());
+  const [chosenAttribute, setChosenAttribute] = useState<string | null>(null);
+  const [sort, setSort] = useState<Sort>(defaultSort);
+  // The wholes whose parts are shown in the list. All are closed until the page is loaded again.
+  const [opened, setOpened] = useState<ReadonlySet<number>>(new Set());
   // The key makes each opening of the form start from scratch.
   const [editor, setEditor] = useState<(EditorRequest & { key: number }) | null>(null);
   const [removing, setRemoving] = useState<Item | null>(null);
   const openings = useRef(0);
 
   const openEditor = (request: Partial<EditorRequest> = {}) =>
-    setEditor({ item: null, partOf: null, categories: [], savedName: null, ...request, key: ++openings.current });
+    setEditor({ item: null, partOf: null, group: '', kind: '', savedName: null, ...request, key: ++openings.current });
 
   /**
    * Reads the items and shows them. A quiet load, made when the page is returned to, leaves the page as it
@@ -178,14 +178,14 @@ export function App() {
   }, []);
 
   const inventory = useMemo(() => createInventory(items), [items]);
-  // '' stands for the items that have no category.
-  const categoryChoices = [...(items.some(item => item.categories.length === 0) ? [''] : []), ...allCategories(inventory)];
-  // A category that no item has any more shows everything again.
-  const category = chosenCategory !== null && categoryChoices.includes(chosenCategory) ? chosenCategory : null;
-  const rows = visibleRows(inventory, { search, category }, sort);
+  // '' stands for the items that have no attributes.
+  const attributeChoices = [...(items.some(item => item.attributes === '') ? [''] : []), ...allAttributes(inventory)];
+  // An attribute that no item has any more shows everything again.
+  const attribute = chosenAttribute !== null && attributeChoices.includes(chosenAttribute) ? chosenAttribute : null;
+  const rows = visibleRows(inventory, { search, attribute }, sort);
 
   function toggle(whole: Item) {
-    setClosed(current => {
+    setOpened(current => {
       const next = new Set(current);
       if (!next.delete(whole.id)) next.add(whole.id);
       return next;
@@ -208,103 +208,115 @@ export function App() {
   async function afterSave(saved: Item, addNext: boolean) {
     if (!addNext) setEditor(null);
     const current = await load();
-    // The next item most often belongs to the same whole and categories as the one just saved.
+    // A saved part must not vanish into a closed whole, so the wholes above it are opened.
+    const stored = current && createInventory(current);
+    const savedNow = stored?.byId.get(saved.id);
+    if (stored && savedNow) {
+      const above = wholesAbove(stored, savedNow).map(whole => whole.id);
+      if (above.length) setOpened(open => new Set([...open, ...above]));
+    }
+    // The next item most often belongs to the same whole and group and is of the same kind as the one just saved.
     if (addNext) {
-      const partOf = current?.some(item => item.id === saved.partOf) ? saved.partOf : null;
-      openEditor({ partOf, categories: saved.categories, savedName: saved.name });
+      const partOf = saved.partOf !== null && stored?.byId.has(saved.partOf) ? saved.partOf : null;
+      openEditor({ partOf, group: saved.group, kind: saved.kind, savedName: saved.name });
     }
   }
 
   return (
-    <FluentProvider theme={dark ? webDarkTheme : webLightTheme} className={styles.page}>
-      <header className={styles.header}>
-        <Title2 as="h1" className={styles.title}>
-          Retkivarusteet
-        </Title2>
-        <SearchBox
-          className={styles.search}
-          placeholder="Hae nimestä, merkistä, paikasta…"
-          aria-label="Hae varusteista"
-          value={search}
-          onChange={(_, data) => setSearch(data.value)}
-        />
-        <Select
-          aria-label="Rajaa kategorian mukaan"
-          value={category === null ? '' : String(categoryChoices.indexOf(category))}
-          onChange={(_, data) => setChosenCategory(data.value === '' ? null : categoryChoices[Number(data.value)])}
-        >
-          <option value="">Kaikki kategoriat</option>
-          {categoryChoices.map((choice, index) => (
-            <option key={choice} value={index}>
-              {choice || '(ei kategoriaa)'}
-            </option>
-          ))}
-        </Select>
-        <Button appearance="primary" icon={<AddRegular />} onClick={() => openEditor()} {...restoreFocus}>
-          Lisää varuste
-        </Button>
-      </header>
+    // The layout is on an element of its own: Fluent copies the classes of the provider to the elements
+    // it makes for menus and dialogs, and one as tall as the window would lie on top of the page.
+    <FluentProvider theme={dark ? webDarkTheme : webLightTheme}>
+      <div className={styles.page}>
+        <header className={styles.header}>
+          <Title2 as="h1" className={styles.title}>
+            Retkivarusteet
+          </Title2>
+          <SearchBox
+            className={styles.search}
+            placeholder="Hae nimestä, merkistä, paikasta…"
+            aria-label="Hae varusteista"
+            value={search}
+            onChange={(_, data) => setSearch(data.value)}
+          />
+          <Select
+            aria-label="Rajaa ominaisuuden mukaan"
+            value={attribute === null ? '' : String(attributeChoices.indexOf(attribute))}
+            onChange={(_, data) => setChosenAttribute(data.value === '' ? null : attributeChoices[Number(data.value)])}
+          >
+            <option value="">Kaikki ominaisuudet</option>
+            {attributeChoices.map((choice, index) => (
+              <option key={choice} value={index}>
+                {choice || '(ei ominaisuuksia)'}
+              </option>
+            ))}
+          </Select>
+          <Button appearance="primary" icon={<AddRegular />} onClick={() => openEditor()} {...restoreFocus}>
+            Lisää varuste
+          </Button>
+        </header>
 
-      {error && (
-        <MessageBar intent="error" className={styles.message}>
-          <MessageBarBody>{error}</MessageBarBody>
-        </MessageBar>
-      )}
+        {error && (
+          <MessageBar intent="error" className={styles.message}>
+            <MessageBarBody>{error}</MessageBarBody>
+          </MessageBar>
+        )}
 
-      <main>
-        {rows.length > 0 && (
-          <GearTable
+        <main>
+          {rows.length > 0 && (
+            <GearTable
+              inventory={inventory}
+              rows={foldRows(rows, opened)}
+              sort={sort}
+              onSort={setSort}
+              onToggle={toggle}
+              onEdit={item => openEditor({ item })}
+              onAddPart={whole => openEditor({ partOf: whole.id })}
+              onRemove={setRemoving}
+            />
+          )}
+          {loaded && rows.length === 0 && (
+            <Text as="p" block className={styles.empty}>
+              {items.length === 0
+                ? 'Tietokanta on tyhjä. Aloita valitsemalla Lisää varuste.'
+                : 'Haulla ei löytynyt varusteita.'}
+            </Text>
+          )}
+        </main>
+
+        {loaded && (
+          <footer className={styles.footer}>
+            <Text weight="semibold" className={styles.summary}>
+              {summaryText(summarize(inventory, rows))}
+            </Text>
+            <Text>
+              Tietokanta: <code>{dataFile}</code>
+            </Text>
+          </footer>
+        )}
+
+        {editor && (
+          <ItemEditor
+            key={editor.key}
             inventory={inventory}
-            rows={foldRows(rows, closed)}
-            sort={sort}
-            onSort={setSort}
-            onToggle={toggle}
-            onEdit={item => openEditor({ item })}
-            onAddPart={whole => openEditor({ partOf: whole.id })}
-            onRemove={setRemoving}
+            item={editor.item}
+            partOf={editor.partOf}
+            group={editor.group}
+            kind={editor.kind}
+            savedName={editor.savedName}
+            onClose={() => setEditor(null)}
+            onSaved={afterSave}
           />
         )}
-        {loaded && rows.length === 0 && (
-          <Text as="p" block className={styles.empty}>
-            {items.length === 0
-              ? 'Tietokanta on tyhjä. Aloita valitsemalla Lisää varuste.'
-              : 'Haulla ei löytynyt varusteita.'}
-          </Text>
+        {removing && (
+          <ConfirmDialog
+            title="Poista varuste"
+            question={removalQuestion(removing, allParts(inventory, removing).length)}
+            confirmLabel="Poista"
+            onConfirm={() => void remove(removing)}
+            onCancel={() => setRemoving(null)}
+          />
         )}
-      </main>
-
-      {loaded && (
-        <footer className={styles.footer}>
-          <Text weight="semibold" className={styles.summary}>
-            {summaryText(summarize(inventory, rows))}
-          </Text>
-          <Text>
-            Tietokanta: <code>{dataFile}</code>
-          </Text>
-        </footer>
-      )}
-
-      {editor && (
-        <ItemEditor
-          key={editor.key}
-          inventory={inventory}
-          item={editor.item}
-          partOf={editor.partOf}
-          categories={editor.categories}
-          savedName={editor.savedName}
-          onClose={() => setEditor(null)}
-          onSaved={afterSave}
-        />
-      )}
-      {removing && (
-        <ConfirmDialog
-          title="Poista varuste"
-          question={removalQuestion(removing, allParts(inventory, removing).length)}
-          confirmLabel="Poista"
-          onConfirm={() => void remove(removing)}
-          onCancel={() => setRemoving(null)}
-        />
-      )}
+      </div>
     </FluentProvider>
   );
 }

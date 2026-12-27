@@ -59,14 +59,43 @@ const migrations = [
 
   // An abstract item stands for any item of its kind, such as "some tarp". It is not a thing in the store.
   `ALTER TABLE items ADD COLUMN is_abstract INTEGER NOT NULL DEFAULT 0 CHECK (is_abstract IN (0, 1));`,
+
+  // The one group an item belongs to, such as clothes. The list is sorted by it, because an item with
+  // several values in a field has no single place in an order by that field.
+  `ALTER TABLE items ADD COLUMN group_name TEXT NOT NULL DEFAULT '' CHECK (group_name = trim(group_name));`,
+
+  // The categories became the season of an item: one text of values with commas between, in order, such as
+  // "summer, winter". It is not a set of its own, so the table of categories goes.
+  `ALTER TABLE items ADD COLUMN season TEXT NOT NULL DEFAULT '' CHECK (season = trim(season));
+
+   UPDATE items SET season = coalesce(
+     (SELECT group_concat(category, ', ' ORDER BY category) FROM item_categories WHERE item_id = items.id),
+     '');
+
+   DROP TABLE item_categories;`,
+
+  // What kind of thing an item is, such as a consumable or something to wear: one text like the season.
+  `ALTER TABLE items ADD COLUMN attributes TEXT NOT NULL DEFAULT '' CHECK (attributes = trim(attributes));`,
+
+  // The owner dropped abstract items, and moved the seasons into the attributes by hand. A season that is
+  // still there, as in a database restored from an older copy, is moved in the same way and not lost.
+  `UPDATE items SET attributes = CASE WHEN attributes = '' THEN season ELSE attributes || ', ' || season END
+   WHERE season <> '';
+
+   ALTER TABLE items DROP COLUMN season;
+   ALTER TABLE items DROP COLUMN is_abstract;`,
+
+  // What an item is, such as a shoe, when its name tells which one it is: "low-cut Altra".
+  `ALTER TABLE items ADD COLUMN kind TEXT NOT NULL DEFAULT '' CHECK (kind = trim(kind));`,
 ];
 
 const columnNames = [
-  'name', 'brand', 'weight_grams', 'quantity', 'location', 'purchased', 'price', 'notes', 'part_of', 'is_abstract',
+  'name', 'group_name', 'kind', 'attributes', 'brand', 'weight_grams', 'quantity', 'location', 'purchased', 'price', 'notes',
+  'part_of',
 ];
 const columnValues = item => [
-  item.name, item.brand, item.weightGrams, item.quantity,
-  item.location, item.purchased, item.price, item.notes, item.partOf, item.isAbstract ? 1 : 0,
+  item.name, item.group, item.kind, item.attributes, item.brand, item.weightGrams, item.quantity,
+  item.location, item.purchased, item.price, item.notes, item.partOf,
 ];
 const placeholders = count => Array(count).fill('?').join(', ');
 
@@ -102,12 +131,6 @@ function price(value) {
   return Math.round(value * 100) / 100;
 }
 
-function flag(value, label) {
-  if (value === undefined || value === null) return false;
-  if (typeof value !== 'boolean') throw new ValidationError(`${label} pitää olla tosi tai epätosi.`);
-  return value;
-}
-
 function reference(value, label) {
   if (!Number.isInteger(value) || value < 1) throw new ValidationError(`${label} pitää olla varusteen id.`);
   return value;
@@ -121,13 +144,23 @@ function references(value) {
   return [...new Set(value.map(id => reference(id, 'Yhdessä käytettävän varusteen (usedWith)')))];
 }
 
-function categories(value) {
-  if (value === undefined || value === null) return [];
-  if (!Array.isArray(value) || value.some(name => typeof name !== 'string')) {
-    throw new ValidationError('Kategorioiden (categories) pitää olla lista tekstejä.');
-  }
-  if (value.some(name => name.includes(','))) throw new ValidationError('Kategorian nimessä ei voi olla pilkkua.');
-  return [...new Set(value.map(name => name.trim()).filter(Boolean))];
+/** The values of a text that has commas between them, trimmed and without the empty ones. */
+function listed(value, label) {
+  return text(value, label)
+    .split(',')
+    .map(part => part.trim())
+    .filter(Boolean);
+}
+
+const alphabetical = new Intl.Collator('fi-FI', { numeric: true, sensitivity: 'base' });
+
+/**
+ * The attributes of an item are one text of values with commas between, such as "consumable, summer". The
+ * values are stored in alphabetical order, so that the same values are the same text whatever order they
+ * were typed in. The text is not a set: a value typed twice is kept twice.
+ */
+function sortedList(value, label) {
+  return listed(value, label).sort(alphabetical.compare).join(', ');
 }
 
 const startsWith = (bytes, signature, offset = 0) => signature.every((byte, index) => bytes[offset + index] === byte);
@@ -150,6 +183,9 @@ export function normalizeItem(input) {
   if (!name) throw new ValidationError('Nimi on pakollinen.');
   return {
     name,
+    group: text(input.group, 'Ryhmän'),
+    kind: text(input.kind, 'Lajin'),
+    attributes: sortedList(input.attributes, 'Ominaisuuksien'),
     brand: text(input.brand, 'Merkin'),
     weightGrams: input.weightGrams == null ? null : wholeNumber(input.weightGrams, 'Painon'),
     quantity: input.quantity == null ? 1 : wholeNumber(input.quantity, 'Määrän'),
@@ -158,16 +194,13 @@ export function normalizeItem(input) {
     price: input.price == null ? null : price(input.price),
     notes: text(input.notes, 'Huomautusten'),
     partOf: input.partOf == null ? null : reference(input.partOf, 'Kokonaisuuden (partOf)'),
-    isAbstract: flag(input.isAbstract, 'Abstraktin varusteen merkinnän (isAbstract)'),
-    categories: categories(input.categories),
     usedWith: references(input.usedWith),
   };
 }
 
 /**
- * The database is one SQLite file. Parts point to their whole with items.part_of, the categories of an
- * item are rows in item_categories, and a link between two items used together is one row in links.
- * Items are returned with their categories and with usedWith listing the link on both items.
+ * The database is one SQLite file. Parts point to their whole with items.part_of, and a link between two
+ * items used together is one row in links. Items are returned with usedWith listing the link on both items.
  */
 export class GearStore {
   #db;
@@ -204,7 +237,6 @@ export class GearStore {
         .prepare(`INSERT INTO items (${columnNames.join(', ')}) VALUES (${placeholders(columnNames.length)})`)
         .run(...columnValues(fields));
       const id = Number(lastInsertRowid);
-      this.#setCategories(id, fields.categories);
       this.#setLinks(id, fields.usedWith);
       return this.#read().find(item => item.id === id);
     });
@@ -218,14 +250,13 @@ export class GearStore {
       this.#checkReferences(id, fields);
       const assignments = columnNames.map(column => `${column} = ?`).join(', ');
       this.#db.prepare(`UPDATE items SET ${assignments} WHERE id = ?`).run(...columnValues(fields), id);
-      this.#setCategories(id, fields.categories);
       this.#setLinks(id, fields.usedWith);
       return this.#read().find(item => item.id === id);
     });
   }
 
   /**
-   * Removes the item; the database removes its parts, categories, photos and links with it. Returns false
+   * Removes the item; the database removes its parts, photos and links with it. Returns false
    * when the id is unknown.
    */
   remove(id) {
@@ -290,7 +321,6 @@ export class GearStore {
         `INSERT INTO items (id, ${columnNames.join(', ')}) VALUES (${placeholders(columnNames.length + 1)})`,
       );
       for (const item of items) insert.run(item.id, ...columnValues(item));
-      for (const item of items) this.#setCategories(item.id, item.categories);
       const link = this.#db.prepare('INSERT OR IGNORE INTO links (item_id, other_id) VALUES (?, ?)');
       for (const item of items) {
         for (const other of item.usedWith) link.run(Math.min(item.id, other), Math.max(item.id, other));
@@ -353,10 +383,6 @@ export class GearStore {
 
   #read() {
     const append = (lists, id, value) => lists.set(id, [...(lists.get(id) ?? []), value]);
-    const categories = new Map();
-    for (const row of this.#db.prepare('SELECT item_id, category FROM item_categories ORDER BY category').all()) {
-      append(categories, row.item_id, row.category);
-    }
     const usedWith = new Map();
     for (const row of this.#db.prepare('SELECT item_id, other_id FROM links').all()) {
       append(usedWith, row.item_id, row.other_id);
@@ -369,24 +395,16 @@ export class GearStore {
     }
     return this.#db
       .prepare(
-        `SELECT id, name, brand, weight_grams AS weightGrams, quantity, location, purchased, price,
-                notes, part_of AS partOf, is_abstract AS isAbstract
+        `SELECT id, name, group_name AS "group", kind, attributes, brand, weight_grams AS weightGrams, quantity, location,
+                purchased, price, notes, part_of AS partOf
          FROM items ORDER BY id`,
       )
       .all()
       .map(row => ({
         ...row,
-        isAbstract: row.isAbstract === 1,
-        categories: categories.get(row.id) ?? [],
         photos: photos.get(row.id) ?? [],
         usedWith: (usedWith.get(row.id) ?? []).sort((a, b) => a - b),
       }));
-  }
-
-  #setCategories(id, names) {
-    this.#db.prepare('DELETE FROM item_categories WHERE item_id = ?').run(id);
-    const insert = this.#db.prepare('INSERT INTO item_categories (item_id, category) VALUES (?, ?)');
-    for (const name of names) insert.run(id, name);
   }
 
   #exists(id) {

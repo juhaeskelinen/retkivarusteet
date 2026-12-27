@@ -34,14 +34,63 @@ ei näe.
 - **Kieli:** käyttöliittymä, virheilmoitukset, README ja komentorivityökalujen käyttöohjeet suomeksi.
   Koodi, koodin kommentit ja testien nimet englanniksi.
 - **Lomakkeessa Enter tallentaa.** Omistaja varasi 26.12.2026 Enterin koko lomakkeen hyväksymiseen, joten
-  mikään kenttä ei käytä sitä omaan tarkoitukseensa. Kategoria lisätään pilkulla tai painikkeesta.
+  mikään kenttä ei käytä sitä omaan tarkoitukseensa. Ainoa poikkeus ovat ryhmän ja lajin valikot: Enter
+  valitsee nimen, johon on siirrytty nuolinäppäimillä, kuten valikoissa yleensä. Fluentin `Combobox` käyttäisi
+  Enteriä myös valikon avaamiseen ja sulkemiseen; `ui/src/ChoiceCombobox.tsx` ottaa näppäimen silloin
+  lomakkeelle. Älä poista sitä käsittelyä.
+- **Varusteella on yksi ryhmä.** Omistajan valinta 26.12.2026: lista on järjestyksessä
+  ryhmän mukaan, koska monta arvoa saavalla kentällä varusteella ei ole yhtä paikkaa järjestyksessä.
+  Ryhmä on yksi nimi. Sillä oli 26.–27.12.2026 alaryhmät, jotka seurasivat ryhmää pilkulla erotettuina
+  (`vakiovaruste, kesä`). Omistaja poisti alaryhmät 27.12.2026, kun laji tuli. Älä tuo niitä takaisin.
+- **Listassa on ensin ryhmä, sitten laji ja sitten nimi.** Omistajan määrittely 27.12.2026: laji kertoo,
+  mikä varuste on, ja nimi, mikä niistä (laji `kenkä`, nimi `matalavartinen Altra`). Kenttä on
+  rajapinnassa `kind` ja tietokannassa `items.kind`. Omistaja pyysi ehdottamaan nimelle "laji" parempaa,
+  jos sellainen löytyy, myös myöhemmin; avustajan ehdotus **Tyyppi** on README:n kohdassa "Lajin jatko",
+  eikä nimeä ole vaihdettu. Osien sisennys ja avausnuoli ovat sarakkeessa **Nimi**, vaikka se ei ole
+  ensimmäinen.
+- **Nimi `tarp, Amok` tarkoittaa lajia `tarp` ja nimeä `Amok`.** Omistajan määrittely 27.12.2026. Lomake
+  siirtää lajin kenttäänsä, kun pilkku kirjoitetaan nimeen (`kindAndName` tiedostossa `ui/src/model.ts`).
+  Sääntöä ei sovelleta nimeen, jossa oli pilkku jo lomakkeen avautuessa, eikä rajapinnassa: vanhoissa
+  nimissä, etenkin osissa, pilkku on usein kahden asian välissä (`pumppu, suuttimet`). Älä muunna
+  olemassa olevia nimiä pyytämättä äläkä siirrä sääntöä palvelimelle.
+- **Ominaisuudet ovat teksti, ei joukko.** Omistajan määrittely 26.12.2026: varusteilla voi olla
+  ominaisuuksia, kuten kulutustavara ja puettava. Ne ovat merkkijono, jossa arvot ovat pilkulla
+  erotettuina ja jotka järjestetään aakkosjärjestykseen ennen tietokantaan kirjoittamista. Lomakkeessa
+  se on tavallinen tekstikenttä ilman merkkejä ja ilman painiketta **Lisää**. Älä tee siitä listaa,
+  joukkoa tai omaa tauluaan äläkä poista toistuvia arvoja pyytämättä. Kenttä on rajapinnassa
+  `attributes` ja tietokannassa `items.attributes`. Käyttöliittymässä kentän nimi on omistajan
+  päätöksellä 27.12.2026 **Ominaisuudet**; sitä ennen se oli Attribuutit. Omistaja ei ole määritellyt, mitä ominaisuus saa
+  aikaan, joten älä rakenna niiden varaan toimintaa pyytämättä.
+- **Listan rivi avaa varusteen.** Omistajan määrittely 27.12.2026: napsautus missä tahansa sarakkeessa
+  avaa lomakkeen. Rivin painikkeet ja nimen linkki tekevät oman tehtävänsä (`openOnClick` tiedostossa
+  `ui/src/GearTable.tsx` ohittaa napsautukset niihin). Nimen linkki pidetään, koska se on näppäimistön
+  reitti lomakkeeseen.
+- **Kausi on ominaisuus, ei oma kenttänsä.** Omistaja määritteli tekstimuodon alun perin kentälle
+  **Kausi** (aiemmin kategoriat ja tunnisteet; `categories`, taulu `item_categories` rakenneversioissa
+  2–5, `items.season` versioissa 6–7). Hän siirsi kaudet ominaisuuksiksi 27.12.2026, ja kenttä
+  poistettiin rakenneversiossa 8. Älä tuo sitä takaisin.
+- **Ryhmä valitaan valikosta, johon voi lisätä.** Omistajan määrittely 27.12.2026: ryhmä on joukko, josta
+  valitaan valikosta, ja joukkoon pitää voida lisätä. Uusi ryhmä lisätään kirjoittamalla. Joukkoa ei
+  tallenneta erikseen: itse lisätty ryhmä poistuu valikosta, kun yksikään varuste ei kuulu siihen.
+- **Vakioryhmät ovat valikossa aina ja aina kursiivilla.** Omistajan määrittely 27.12.2026: `majoitus`,
+  `nukkuminen`, `liikkuminen ja kuljetus`, `ruokailu`, `vaatetus ja asusteet`, `hygienia ja terveys`,
+  `elektroniikka`, `työkalut ja tarvikkeet` ja `ruoka ja juoma` (`standardGroups` tiedostossa
+  `ui/src/model.ts`). Kursiivi ei riipu siitä, onko ryhmässä varusteita: omistaja halusi, ettei sitä
+  tarvitse katsoa. Nimet ovat omistajan omat; lista oli ensin Googlen ehdotus, ja omistaja muutti siitä
+  neljä nimeä. Avustaja poisti listan kerran kysymättä ja omistaja pyysi sen takaisin: älä poista
+  vakioryhmiä, älä muuta niiden nimiä, älä pakota varusteita niihin äläkä muuta omistajan kirjaamia
+  ryhmiä pyytämättä.
+- **Varusteen nimi listassa on perustekstin värinen.** Omistajan määrittely 27.12.2026. Nimi on edelleen
+  linkki, koska se on näppäimistön reitti lomakkeeseen, mutta ei sininen.
+- **Vastaa kysymykseen ensin.** Omistaja ei näe tekstiä, joka kirjoitetaan ennen työkalukutsuja, eikä
+  kyselylomake aina tavoita häntä. Kun hän kysyy jotain, koko vastaus ja mahdolliset vaihtoehdot
+  kirjoitetaan vuoron viimeiseen viestiin. Älä viittaa vaihtoehtoihin, joita siinä ei ole.
 - **Retkilista ja varastolista ovat sama lista.** Omistajan linjaus 26.12.2026: varastolistassa on kaikki
   ja retkelle lähtee osa. Tee listaan tulevat ominaisuudet niin, että ne toimivat molemmissa.
-- **"Mikä tahansa tarppi käy" kuvataan abstraktilla varusteella, ei sidonnalla.** Omistajan linjaus
-  26.12.2026: abstrakti varuste erottuu listassa ulkoasulla ja saa retkilistassa valintaruudun, eikä
-  ohjelma tarkista, mikä oikea varuste sen täyttää. Älä rakenna tyyppihierarkiaa tai vaatimusten
-  tarkistusta. Abstraktit varusteet lasketaan pakkauslistan painoon, ei varaston yhteenvetoon. Varaston
-  puoli on tehty; retkilistan osuus on README:n kohdassa "Abstrakti varuste retkilistassa".
+- **Abstraktia varustetta ei ole.** Ohjelmassa oli 26.–27.12.2026 abstrakti varuste ("mikä tahansa
+  tarppi käy"), joka erottui listassa kursiivilla eikä ollut varaston yhteenvedossa. Omistaja päätti
+  27.12.2026 poistaa ominaisuuden, ja se poistettiin rakenneversiossa 8. Älä tuo sitä takaisin äläkä
+  rakenna tilalle tyyppihierarkiaa tai vaatimusten tarkistusta pyytämättä.
 
 ## Työtavat
 
@@ -113,6 +162,20 @@ että oikeat sovellukset tai julkaisut kärsivät. Siksi työ ja tämä repo pid
   mukaan heti sulkemisen jälkeen.
 - Painike, jolla on kohdistus, ei saa muuttua `disabled`-tilaan: kohdistus katoaa eikä palaa listaan
   dialogin sulkeuduttua. Käytä Fluentin `disabledFocusable`-ominaisuutta.
+- Älä anna `FluentProvider`-elementille asettelutyylejä. Fluent kopioi sen luokat elementteihin, jotka se
+  tekee sivun loppuun valikoille ja dialogeille. Kun luokassa oli `min-height: 100vh`, ryhmän valikon
+  elementti peitti koko ikkunan ja nieli hiiren napsautukset: valikko ei avautunut hiirellä, vaikka
+  näppäimillä avautui. Sivun asettelu on siksi omassa `div`-elementissään tiedostossa `ui/src/App.tsx`.
+- Lomakkeen ruudukon sarakkeet ovat `minmax(0, 1fr)`, jotta ne ovat yhtä leveät. Silloin sarakkeessa oleva
+  `Select` pitää päästää kapenemaan (`min-width: 0` sekä juurelle että `select`-osalle), muuten se on
+  pisimmän vaihtoehtonsa levyinen ja lomake vierii sivusuunnassa.
+- Selaintesteissä `getByRole('option')` löytää myös `Select`-valikoiden vaihtoehdot. Ryhmän valikon rivit
+  ovat `.fui-Option`, ja ne ovat sivulla piilotettuina myös silloin, kun valikko on kiinni mutta kentässä on
+  kohdistus: tarkista näkyvyys elementistä `.fui-Listbox`.
+- Listan sarakkeiden leveyden säätö (`useTableColumnSizing_unstable`) olettaa, että solun leveyteen ei
+  kuulu täyte. Älä anna listan soluille `box-sizing: border-box`: otsikot ja solut eivät silloin osu
+  kohdakkain. Lista on tehty ilman taulukkoelementtejä (`noNativeElements`), joten rivit ja solut ovat
+  `div`-elementtejä rooleineen, eivätkä `tr`- ja `td`-valitsimet löydä niitä.
 - Ohjelmaa ei käynnistetä uudelleen tiedostojen muuttuessa (ei `node --watch`), koska silloin
   keskeneräinen migraatio ajettaisiin oikeaan kantaan ensimmäisestä tallennuksesta.
 - Selainsivu lähettää muutospyynnöissä otsakkeen `X-Instance`. Kun kokeilet rajapintaa käsin, lue arvo

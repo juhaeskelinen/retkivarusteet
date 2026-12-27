@@ -1,6 +1,5 @@
 import {
   Button,
-  Checkbox,
   Dialog,
   DialogActions,
   DialogBody,
@@ -21,20 +20,23 @@ import {
 } from '@fluentui/react-components';
 import { DismissRegular, ImageAddRegular } from '@fluentui/react-icons';
 import { type FormEvent, type KeyboardEvent, useEffect, useRef, useState } from 'react';
-import { CategoryInput } from './CategoryInput.tsx';
 import { backdropKeepingFocus } from './ConfirmDialog.tsx';
+import { ChoiceCombobox } from './ChoiceCombobox.tsx';
 import { type ItemFields, addItem, addPhoto, messageOf, photoUrl, removePhoto, renamePhoto, updateItem } from './api.ts';
 import {
   type Inventory,
   type Item,
-  allCategories,
+  allKinds,
   allParts,
   byText,
+  chosenSpelling,
   distinct,
+  groupChoices,
   inTreeOrder,
   itemsOf,
-  mergeCategories,
+  kindAndName,
   pathOf,
+  standardGroups,
 } from './model.ts';
 import { preparePhoto } from './photo.ts';
 
@@ -54,7 +56,8 @@ const useStyles = makeStyles({
   surface: { width: 'min(42rem, 92vw)', maxWidth: 'none' },
   fields: {
     display: 'grid',
-    gridTemplateColumns: '1fr 1fr',
+    // minmax(0, …) keeps the two columns equally wide whatever is in them.
+    gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)',
     columnGap: tokens.spacingHorizontalL,
     rowGap: tokens.spacingVerticalM,
     alignItems: 'start',
@@ -88,6 +91,8 @@ const useStyles = makeStyles({
   hidden: { display: 'none' },
   addPhotos: { justifySelf: 'start' },
   oneLine: { whiteSpace: 'nowrap' },
+  // A select is as wide as its longest option unless it is let to be narrower than that.
+  shrinks: { minWidth: 0 },
 });
 
 export interface EditorRequest {
@@ -95,8 +100,10 @@ export interface EditorRequest {
   item: Item | null;
   /** The whole that a new item starts as a part of. */
   partOf: number | null;
-  /** The categories that a new item starts in. */
-  categories: string[];
+  /** The group that a new item starts in. */
+  group: string;
+  /** The kind that a new item starts as. */
+  kind: string;
   /** The name of the item that was saved just before this form was opened for the next one. */
   savedName: string | null;
 }
@@ -110,11 +117,23 @@ interface Props extends EditorRequest {
 
 const optionalNumber = (text: string) => (text === '' ? null : Number(text));
 
-export function ItemEditor({ inventory, item, partOf, categories: startCategories, savedName, onClose, onSaved }: Props) {
+export function ItemEditor({
+  inventory,
+  item,
+  partOf,
+  group: startGroup,
+  kind: startKind,
+  savedName,
+  onClose,
+  onSaved,
+}: Props) {
   const styles = useStyles();
   const isNew = item === null;
   const [fields, setFields] = useState({
     name: item?.name ?? '',
+    group: item ? item.group : startGroup,
+    kind: item ? item.kind : startKind,
+    attributes: item?.attributes ?? '',
     brand: item?.brand ?? '',
     weightGrams: String(item?.weightGrams ?? ''),
     quantity: String(item?.quantity ?? 1),
@@ -124,9 +143,8 @@ export function ItemEditor({ inventory, item, partOf, categories: startCategorie
     partOf: String(item ? (item.partOf ?? '') : (partOf ?? '')),
     notes: item?.notes ?? '',
   });
-  const [categories, setCategories] = useState(() => distinct(item ? item.categories : startCategories));
-  const [isAbstract, setIsAbstract] = useState(item?.isAbstract ?? false);
-  const [categoryText, setCategoryText] = useState('');
+  // A kind that came with the form from the item saved before it gives way to one written into the name.
+  const [kindIsCarried, setKindIsCarried] = useState(isNew && startKind !== '');
   const [links, setLinks] = useState(item?.usedWith ?? []);
   const [photos, setPhotos] = useState<FormPhoto[]>(() =>
     (item?.photos ?? []).map(photo => ({
@@ -150,6 +168,7 @@ export function ItemEditor({ inventory, item, partOf, categories: startCategorie
   const nextPhotoKey = useRef(0);
 
   const locationList = useId('locations');
+  const attributeList = useId('attributes');
   const captionList = useId('captions');
 
   // The images chosen on the form are held by the page until the form goes away.
@@ -166,6 +185,19 @@ export function ItemEditor({ inventory, item, partOf, categories: startCategorie
     [],
   );
 
+  /**
+   * The owner writes "tarp, Amok" for the kind and the name. The kind moves to its own field when the comma
+   * is typed, where it is seen. A name that had a comma when the form opened is left as it is: in the names
+   * of old items a comma is often between two things, not after a kind.
+   */
+  function changeName(_: unknown, data: { value: string }) {
+    const name = data.value.trimStart();
+    const commaIsNew = name.includes(',') && !fields.name.includes(',');
+    const written = commaIsNew && (fields.kind.trim() === '' || kindIsCarried) ? kindAndName(name) : null;
+    if (written) setKindIsCarried(false);
+    setFields(current => ({ ...current, ...(written ?? { name }) }));
+  }
+
   const set = (field: keyof typeof fields) => (_: unknown, data: { value: string }) =>
     setFields(current => ({ ...current, [field]: data.value }));
 
@@ -180,6 +212,10 @@ export function ItemEditor({ inventory, item, partOf, categories: startCategorie
   const linked = itemsOf(inventory, links).sort(byText(other => pathOf(inventory, other)));
 
   const locations = distinct(inventory.items.map(other => other.location).filter(Boolean));
+  // A suggestion replaces the whole field, so the suggestions are the whole texts in use.
+  const attributes = distinct(inventory.items.map(other => other.attributes).filter(Boolean));
+  const groups = groupChoices(inventory);
+  const kinds = allKinds(inventory);
   const captions = distinct([
     ...defaultCaptions,
     ...inventory.items.flatMap(other => other.photos.map(photo => photo.caption)).filter(Boolean),
@@ -216,12 +252,11 @@ export function ItemEditor({ inventory, item, partOf, categories: startCategorie
     event.preventDefault();
     if (saving) return;
     const addNext = isNew && (event.nativeEvent as SubmitEvent).submitter === saveAndNext.current;
-    const allCategoryNames = mergeCategories(categories, categoryText);
-    setCategories(allCategoryNames);
-    setCategoryText('');
     const content: ItemFields = {
       name: fields.name,
-      categories: allCategoryNames,
+      group: chosenSpelling(groups, fields.group),
+      kind: chosenSpelling(kinds, fields.kind),
+      attributes: fields.attributes,
       brand: fields.brand,
       weightGrams: optionalNumber(fields.weightGrams),
       quantity: Number(fields.quantity),
@@ -230,7 +265,6 @@ export function ItemEditor({ inventory, item, partOf, categories: startCategorie
       price: optionalNumber(fields.price),
       notes: fields.notes,
       partOf: optionalNumber(fields.partOf),
-      isAbstract,
       usedWith: links,
     };
 
@@ -273,6 +307,13 @@ export function ItemEditor({ inventory, item, partOf, categories: startCategorie
     }
   }
 
+  /** Enter in a field with a menu, which keeps the key from the form: it does there what it does in the other fields. */
+  function saveOnEnter(event: KeyboardEvent<HTMLInputElement>) {
+    event.preventDefault();
+    if (!event.ctrlKey) form.current?.requestSubmit();
+    else if (isNew) form.current?.requestSubmit(saveAndNext.current);
+  }
+
   return (
     <Dialog
       open
@@ -287,33 +328,57 @@ export function ItemEditor({ inventory, item, partOf, categories: startCategorie
             <DialogTitle>{title}</DialogTitle>
             <DialogContent>
               <div className={styles.fields}>
-                <Field label="Nimi" required className={styles.wide}>
-                  <Input name="name" required autoComplete="off" value={fields.name} onChange={set('name')} />
-                </Field>
                 <Field
+                  label="Nimi"
+                  required
                   className={styles.wide}
-                  hint="Tarkoittaa mitä tahansa tällaista varustetta, esimerkiksi jokin tarppi. Ei lasketa varaston yhteenvetoon."
+                  hint="Lajin voi kirjoittaa nimen eteen pilkulla erotettuna: tarp, Amok. Se siirtyy kenttään Laji."
                 >
-                  <Checkbox
-                    label="Abstrakti varuste"
-                    checked={isAbstract}
-                    onChange={(_, data) => setIsAbstract(data.checked === true)}
+                  <Input name="name" required autoComplete="off" value={fields.name} onChange={changeName} />
+                </Field>
+                <Field label="Ryhmä" hint="Valitse valikosta tai kirjoita uusi. Lista on ryhmän mukaisessa järjestyksessä.">
+                  <ChoiceCombobox
+                    name="group"
+                    placeholder="valitse tai kirjoita"
+                    choices={groups}
+                    standard={standardGroups}
+                    value={fields.group}
+                    onValueChange={group => setFields(current => ({ ...current, group }))}
+                    onEnter={saveOnEnter}
+                    addLabel={typed => `Lisää uusi ryhmä ”${typed}”`}
+                    menuLabel="Avaa ryhmien valikko"
                   />
                 </Field>
-                <Field label="Kategoriat">
-                  {control => (
-                    <CategoryInput
-                      categories={categories}
-                      onChange={setCategories}
-                      text={categoryText}
-                      onTextChange={setCategoryText}
-                      suggestions={allCategories(inventory)}
-                      id={control.id}
-                      labelledBy={control['aria-labelledby']}
-                    />
-                  )}
+                <Field label="Laji" hint="Mikä varuste on, esimerkiksi kenkä. Nimi kertoo, mikä niistä.">
+                  <ChoiceCombobox
+                    name="kind"
+                    placeholder="valitse tai kirjoita"
+                    choices={kinds}
+                    value={fields.kind}
+                    onValueChange={kind => {
+                      setKindIsCarried(false);
+                      setFields(current => ({ ...current, kind }));
+                    }}
+                    onEnter={saveOnEnter}
+                    addLabel={typed => `Lisää uusi laji ”${typed}”`}
+                    menuLabel="Avaa lajien valikko"
+                  />
                 </Field>
-                <Field label="Merkki / malli">
+                <Field
+                  label="Ominaisuudet"
+                  className={styles.wide}
+                  hint="Useampi ominaisuus erotetaan pilkulla. Ne tallennetaan aakkosjärjestyksessä."
+                >
+                  <Input
+                    name="attributes"
+                    list={attributeList}
+                    autoComplete="off"
+                    placeholder="esimerkiksi kesä, kulutustavara"
+                    value={fields.attributes}
+                    onChange={set('attributes')}
+                  />
+                </Field>
+                <Field label="Merkki / malli" className={styles.wide}>
                   <Input name="brand" autoComplete="off" value={fields.brand} onChange={set('brand')} />
                 </Field>
                 <Field label="Paino, g/kpl">
@@ -332,7 +397,13 @@ export function ItemEditor({ inventory, item, partOf, categories: startCategorie
                   <Input name="price" type="number" min={0} step={0.01} value={fields.price} onChange={set('price')} />
                 </Field>
                 <Field label="Osa varusteesta">
-                  <Select name="partOf" value={fields.partOf} onChange={set('partOf')}>
+                  <Select
+                    name="partOf"
+                    className={styles.shrinks}
+                    select={{ className: styles.shrinks }}
+                    value={fields.partOf}
+                    onChange={set('partOf')}
+                  >
                     <option value="">(ei minkään osa)</option>
                     {wholeChoices.map(other => (
                       <option key={other.id} value={other.id}>
@@ -448,6 +519,11 @@ export function ItemEditor({ inventory, item, partOf, categories: startCategorie
                   </MessageBar>
                 )}
               </div>
+              <datalist id={attributeList}>
+                {attributes.map(text => (
+                  <option key={text} value={text} />
+                ))}
+              </datalist>
               <datalist id={locationList}>
                 {locations.map(location => (
                   <option key={location} value={location} />

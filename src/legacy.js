@@ -2,10 +2,10 @@ import { existsSync, readFileSync, renameSync } from 'node:fs';
 import path from 'node:path';
 import { DataFileError } from './store.js';
 
-/** The JSON database had one category text per item, with several categories typed with commas between. */
-function withCategoryList(item) {
+/** The JSON database had one category text per item. Its values are among the attributes of an item now. */
+function withAttributes(item) {
   if (typeof item?.category !== 'string') return item;
-  return { ...item, categories: item.category.split(',') };
+  return { ...item, attributes: item.category };
 }
 
 /**
@@ -22,7 +22,7 @@ export function importLegacyJson(store) {
   try {
     const data = JSON.parse(readFileSync(file, 'utf8').replace(/^\uFEFF/, ''));
     if (!Array.isArray(data?.items)) throw new DataFileError('items-taulukko puuttuu.');
-    count = store.importItems(data.items.map(withCategoryList));
+    count = store.importItems(data.items.map(withAttributes));
   } catch (error) {
     if (!(error instanceof DataFileError || error instanceof SyntaxError)) throw error;
     throw new DataFileError(`Vanhaa tietokantaa ${file} ei voi tuoda: ${error.message}`);

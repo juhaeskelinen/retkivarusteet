@@ -9,6 +9,10 @@ export interface Photo {
 export interface Item {
   id: number;
   name: string;
+  /** The one group the item belongs to, such as clothes, or '' when it has none. The list is sorted by it. */
+  group: string;
+  /** What the item is, such as a shoe, when its name tells which one it is, or '' when it is not given. */
+  kind: string;
   brand: string;
   weightGrams: number | null;
   quantity: number;
@@ -17,9 +21,11 @@ export interface Item {
   price: number | null;
   notes: string;
   partOf: number | null;
-  /** An abstract item stands for any item of its kind, such as "some tarp", and is not a thing in the store. */
-  isAbstract: boolean;
-  categories: string[];
+  /**
+   * What kind of thing the item is and when it is taken along, such as a consumable, something to wear or
+   * for the summer: values with commas between, in alphabetical order, or '' when it has none.
+   */
+  attributes: string;
   photos: Photo[];
   usedWith: number[];
 }
@@ -34,7 +40,9 @@ export interface Inventory {
 
 export type SortKey =
   | 'name'
-  | 'categories'
+  | 'group'
+  | 'kind'
+  | 'attributes'
   | 'brand'
   | 'weightGrams'
   | 'quantity'
@@ -51,14 +59,14 @@ export interface Sort {
 
 export interface Filter {
   search: string;
-  /** A category, '' for the items that have none, or null for all items. */
-  category: string | null;
+  /** One of the attributes, '' for the items that have no attributes, or null for all items. */
+  attribute: string | null;
 }
 
 export interface Row {
   item: Item;
   depth: number;
-  /** True when the item is shown only because one of its parts matches the search or the category. */
+  /** True when the item is shown only because one of its parts matches the search or a filter. */
   context: boolean;
 }
 
@@ -77,8 +85,6 @@ export interface Summary {
   grams: number;
   withoutWeight: number;
   value: number;
-  /** The abstract items among the rows. They are not in the other figures. */
-  abstract: number;
 }
 
 export const locale = 'fi-FI';
@@ -104,13 +110,9 @@ export function allParts(inventory: Inventory, item: Item): Item[] {
 export const ownGrams = (item: Item): number | null =>
   item.weightGrams === null ? null : item.weightGrams * item.quantity;
 
-/**
- * Weight of the item together with all its parts, or null when none of them has a weight. Abstract parts
- * are left out, because they are not in the store.
- */
+/** Weight of the item together with all its parts, or null when none of them has a weight. */
 export function totalGrams(inventory: Inventory, item: Item): number | null {
-  const counted = [item, ...allParts(inventory, item).filter(part => !part.isAbstract)];
-  const known = counted.map(ownGrams).filter(grams => grams !== null);
+  const known = [item, ...allParts(inventory, item)].map(ownGrams).filter(grams => grams !== null);
   return known.length ? sum(known) : null;
 }
 
@@ -125,6 +127,13 @@ export function isWeightMissing(inventory: Inventory, item: Item): boolean {
 
 function wholeOf(inventory: Inventory, item: Item): Item | undefined {
   return item.partOf === null ? undefined : inventory.byId.get(item.partOf);
+}
+
+/** The wholes that the item is a part of, from the nearest one outwards. */
+export function wholesAbove(inventory: Inventory, item: Item): Item[] {
+  const wholes: Item[] = [];
+  for (let whole = wholeOf(inventory, item); whole; whole = wholeOf(inventory, whole)) wholes.push(whole);
+  return wholes;
 }
 
 /** The names from the outermost whole down to the item, such as "Kotateltta › Salko". */
@@ -156,44 +165,116 @@ export function itemsOf(inventory: Inventory, ids: number[]): Item[] {
   return ids.map(id => inventory.byId.get(id)).filter(item => item !== undefined);
 }
 
-export const categoryText = (item: Item): string => distinct(item.categories).join(', ');
+/** The values of a text that has commas between them. */
+const listed = (text: string): string[] =>
+  text
+    .split(',')
+    .map(part => part.trim())
+    .filter(Boolean);
 
-export const allCategories = (inventory: Inventory): string[] =>
-  distinct(inventory.items.flatMap(item => item.categories));
+/** The attributes of an item, such as consumable, wearable and summer. */
+export const attributesOf = (item: Item): string[] => listed(item.attributes);
 
-/** Adds the names typed into the text to the categories. Several can be given at once with commas between. */
-export function mergeCategories(categories: string[], text: string): string[] {
-  const typed = text.split(',').map(name => name.trim()).filter(Boolean);
-  return [...new Set([...categories, ...typed])];
+export const allAttributes = (inventory: Inventory): string[] => distinct(inventory.items.flatMap(attributesOf));
+
+/** Whether two texts are the same name: letter case and the spaces around them do not matter. */
+export const sameText = (a: string, b: string): boolean => collator.compare(a.trim(), b.trim()) === 0;
+
+/** The groups in use. A group that no item is in any more is not among them. */
+export const allGroups = (inventory: Inventory): string[] =>
+  distinct(inventory.items.map(item => item.group).filter(Boolean));
+
+/**
+ * The standard groups of the owner. They are always in the menu of the form, in italics, whether an item
+ * is in them or not. The groups are still free text: other groups can be typed, and nothing depends on an
+ * item being in one of these.
+ */
+export const standardGroups: readonly string[] = [
+  'majoitus',
+  'nukkuminen',
+  'liikkuminen ja kuljetus',
+  'ruokailu',
+  'vaatetus ja asusteet',
+  'hygienia ja terveys',
+  'elektroniikka',
+  'työkalut ja tarvikkeet',
+  'ruoka ja juoma',
+];
+
+/**
+ * The groups to choose from on the form: the standard ones, and the others in use. A group in use that
+ * differs from a standard one only in letter case is the standard one.
+ */
+export const groupChoices = (inventory: Inventory): string[] =>
+  distinct([
+    ...standardGroups,
+    ...allGroups(inventory).filter(group => !standardGroups.some(standard => sameText(standard, group))),
+  ]);
+
+/** The kinds in use, to choose from on the form. */
+export const allKinds = (inventory: Inventory): string[] =>
+  distinct(inventory.items.map(item => item.kind).filter(Boolean));
+
+/**
+ * The owner writes "tarp, Amok" for an item of the kind tarp that is called Amok. Returns the kind and the
+ * name written like that, or null when the text has no kind before a comma.
+ */
+export function kindAndName(text: string): { kind: string; name: string } | null {
+  const comma = text.indexOf(',');
+  const kind = comma < 0 ? '' : text.slice(0, comma).trim();
+  return kind ? { kind, name: text.slice(comma + 1).trimStart() } : null;
 }
 
+/** The choices of a menu that have the typed text somewhere in them. */
+export function matchingChoices(choices: string[], typed: string): string[] {
+  const part = typed.trim().toLocaleLowerCase(locale);
+  return choices.filter(choice => choice.toLocaleLowerCase(locale).includes(part));
+}
+
+/** A typed name as it is written among the choices of a menu, or as it was typed when it is a new one. */
+export const chosenSpelling = (choices: string[], typed: string): string =>
+  choices.find(choice => sameText(choice, typed)) ?? typed.trim();
+
 function sortValue(inventory: Inventory, item: Item, key: SortKey): string | number | null {
-  if (key === 'categories') return categoryText(item);
   if (key === 'totalGrams') return totalGrams(inventory, item);
   return item[key];
 }
 
 function comparer(inventory: Inventory, sort: Sort): (a: Item, b: Item) => number {
   const isBlank = (value: string | number | null) => value === null || value === '';
-  return (a, b) => {
+  const compareValues = (x: string | number, y: string | number) =>
+    typeof x === 'number' && typeof y === 'number' ? x - y : collator.compare(String(x), String(y));
+  const byKey = (a: Item, b: Item) => {
     const x = sortValue(inventory, a, sort.key);
     const y = sortValue(inventory, b, sort.key);
     // Items without a value stay last in both directions.
-    if (isBlank(x) || isBlank(y)) return Number(isBlank(x)) - Number(isBlank(y));
-    const order = typeof x === 'number' && typeof y === 'number' ? x - y : collator.compare(String(x), String(y));
+    if (x === null || y === null || isBlank(x) || isBlank(y)) return Number(isBlank(x)) - Number(isBlank(y));
+    const order = compareValues(x, y);
     return sort.descending ? -order : order;
   };
+  // Items that are equal by the sorted column, such as those in the same group, are in order of kind and
+  // then of name. Those without a kind come after those that have one.
+  const byKind = (a: Item, b: Item) =>
+    Number(a.kind === '') - Number(b.kind === '') || collator.compare(a.kind, b.kind);
+  return (a, b) => byKey(a, b) || byKind(a, b) || collator.compare(a.name, b.name);
 }
+
+/**
+ * The order of the list when the page is opened: by group, and by kind and name within a group. An
+ * item has one group for this; its attributes are several values, which give no single place in an order.
+ */
+export const defaultSort: Sort = { key: 'group', descending: false };
 
 /** The rows in display order: parts follow their whole, and each level is sorted on its own. */
 export function visibleRows(inventory: Inventory, filter: Filter, sort: Sort): Row[] {
   const words = filter.search.toLocaleLowerCase(locale).split(/\s+/).filter(Boolean);
-  const inCategory = (item: Item) =>
-    filter.category === null ||
-    (filter.category === '' ? item.categories.length === 0 : item.categories.includes(filter.category));
+  // The chosen attribute must be one of those of the item; '' chooses the items that have none.
+  const hasAttribute = (item: Item) =>
+    filter.attribute === null ||
+    (filter.attribute === '' ? item.attributes === '' : attributesOf(item).includes(filter.attribute));
   const matches = (item: Item) => {
-    if (!inCategory(item)) return false;
-    const content = [item.name, ...item.categories, item.brand, item.location, item.notes]
+    if (!hasAttribute(item)) return false;
+    const content = [item.name, item.group, item.kind, item.attributes, item.brand, item.location, item.notes]
       .join('\n')
       .toLocaleLowerCase(locale);
     return words.every(word => content.includes(word));
@@ -216,10 +297,10 @@ export function visibleRows(inventory: Inventory, filter: Filter, sort: Sort): R
 }
 
 /**
- * Leaves out the parts of the closed wholes. This is only about what the list shows: the totals are still
- * counted from all the rows.
+ * Leaves out the parts of the wholes that have not been opened. This is only about what the list shows: the
+ * totals are still counted from all the rows.
  */
-export function foldRows(rows: Row[], closed: ReadonlySet<number>): ListRow[] {
+export function foldRows(rows: Row[], opened: ReadonlySet<number>): ListRow[] {
   const shown: ListRow[] = [];
   let closedDepth: number | null = null;
   rows.forEach((row, index) => {
@@ -228,7 +309,7 @@ export function foldRows(rows: Row[], closed: ReadonlySet<number>): ListRow[] {
       closedDepth = null;
     }
     const hasParts = (rows[index + 1]?.depth ?? 0) > row.depth;
-    const fold = !hasParts ? null : row.context ? 'forced' : closed.has(row.item.id) ? 'closed' : 'open';
+    const fold = !hasParts ? null : row.context ? 'forced' : opened.has(row.item.id) ? 'open' : 'closed';
     if (fold === 'closed') closedDepth = row.depth;
     shown.push({ ...row, fold });
   });
@@ -237,17 +318,16 @@ export function foldRows(rows: Row[], closed: ReadonlySet<number>): ListRow[] {
 
 /**
  * The totals of the store among the given rows. Each row counts once, so a weight is not counted on both a
- * whole and its parts. Abstract items are left out: they are not things in the store.
+ * whole and its parts.
  */
 export function summarize(inventory: Inventory, rows: Row[]): Summary {
-  const shown = rows.map(row => row.item).filter(item => !item.isAbstract);
+  const shown = rows.map(row => row.item);
   return {
     shown: shown.length,
-    total: inventory.items.filter(item => !item.isAbstract).length,
+    total: inventory.items.length,
     pieces: sum(shown.map(item => item.quantity)),
     grams: sum(shown.map(item => ownGrams(item) ?? 0)),
     withoutWeight: shown.filter(item => isWeightMissing(inventory, item)).length,
     value: sum(shown.map(item => (item.price ?? 0) * item.quantity)),
-    abstract: rows.length - shown.length,
   };
 }
