@@ -5,7 +5,6 @@ import {
   allAttributes,
   allGroups,
   allKinds,
-  byText,
   chosenSpelling,
   createInventory,
   defaultSort,
@@ -13,8 +12,6 @@ import {
   groupChoices,
   inTreeOrder,
   isWeightMissing,
-  itemsOf,
-  kindAndName,
   matchingChoices,
   pathOf,
   summarize,
@@ -32,6 +29,7 @@ function item(id: number, name: string, fields: Partial<Item> = {}): Item {
     kind: '',
     brand: '',
     weightGrams: null,
+    weightWithPartsGrams: null,
     quantity: 1,
     location: '',
     purchased: null,
@@ -40,7 +38,6 @@ function item(id: number, name: string, fields: Partial<Item> = {}): Item {
     partOf: null,
     attributes: '',
     photos: [],
-    usedWith: [],
     ...fields,
   };
 }
@@ -73,7 +70,7 @@ test('parts follow their whole, and each level is sorted on its own', () => {
     'Naskalit',
     'Ämpäri',
   ]);
-  assert.deepEqual(shape(visibleRows(inventory, all, { key: 'totalGrams', descending: true })), [
+  assert.deepEqual(shape(visibleRows(inventory, all, { key: 'weight', descending: true })), [
     'Kamina',
     '  Piippu',
     'Kotateltta',
@@ -86,12 +83,13 @@ test('parts follow their whole, and each level is sorted on its own', () => {
   ]);
 });
 
-test('a search shows the match, its parts and the wholes it belongs to', () => {
-  assert.deepEqual(shape(visibleRows(inventory, { search: 'sisä', attribute: null }, byName)), [
-    'Kotateltta',
-    '  Sisäteltta',
-    '    Myrskynarut',
-  ]);
+test('a search shows the wholes that a match belongs to, each with all its parts', () => {
+  const found = visibleRows(inventory, { search: 'sisä', attribute: null }, byName);
+
+  assert.deepEqual(shape(found), ['Kotateltta', '  Kantopussi', '  Salko', '  Sisäteltta', '    Myrskynarut']);
+  // Only the inner tent matches. The others are there so that the tent is not shown with a part of its parts.
+  assert.deepEqual(found.filter(row => row.match).map(row => row.item.name), ['Sisäteltta']);
+  assert.equal(visibleRows(inventory, all, byName).every(row => row.match), true);
   assert.deepEqual(shape(visibleRows(inventory, { search: 'SININEN ämp', attribute: null }, byName)), ['Ämpäri']);
   assert.deepEqual(visibleRows(inventory, { search: 'ei-löydy', attribute: null }, byName), []);
 });
@@ -115,6 +113,32 @@ test('the weight of a whole includes its parts at every level', () => {
   assert.equal(totalGrams(inventory, get(1)), 900 + 1400 + 6 * 40);
   assert.equal(totalGrams(inventory, get(3)), 1400 + 6 * 40);
   assert.equal(totalGrams(inventory, get(7)), null);
+});
+
+test('an item weighed with its parts weighs that, and its parts are not counted again', () => {
+  // The bag weighs 60 g empty and 800 g full. Only some of what is in it has been weighed.
+  const packed = createInventory([
+    item(1, 'Pussi', { weightGrams: 60, weightWithPartsGrams: 800 }),
+    item(2, 'Naskalit', { partOf: 1, weightGrams: 85, quantity: 2 }),
+    item(3, 'Laukku', { partOf: 1, weightGrams: 30 }),
+    item(4, 'Voide', { partOf: 3 }),
+    item(5, 'Teltta', { weightGrams: 100 }),
+    item(6, 'Kiilapussi', { partOf: 5, weightGrams: 20, weightWithPartsGrams: 150 }),
+    item(7, 'Kiila', { partOf: 6, weightGrams: 10, quantity: 12 }),
+  ]);
+  const get = (id: number) => packed.byId.get(id)!;
+
+  assert.equal(totalGrams(packed, get(1)), 800);
+  // The parts keep their own weights.
+  assert.equal(totalGrams(packed, get(2)), 170);
+  assert.equal(totalGrams(packed, get(3)), 30);
+  // A weighed part is counted as weighed in the whole above it.
+  assert.equal(totalGrams(packed, get(5)), 100 + 150);
+  assert.equal(summarize(packed, visibleRows(packed, all, byName)).grams, 800 + 100 + 150);
+  // The cream has no weight, but it is in the weight of the bag.
+  assert.equal(summarize(packed, visibleRows(packed, all, byName)).withoutWeight, 0);
+  const alone = createInventory([item(1, 'Pussi', { weightWithPartsGrams: 800 })]);
+  assert.equal(isWeightMissing(alone, alone.items[0]), false);
 });
 
 test('a weight is missing only where neither the item, its parts nor its whole has one', () => {
@@ -158,16 +182,19 @@ test('the parts of a whole are hidden until it is opened, at every level, and th
   assert.equal(summarize(inventory, rows).shown, 9);
 });
 
-test('a whole shown only for a matching part is open, and a matching whole opens like any other', () => {
+test('a whole with a match below it is open, and the other wholes open like any other', () => {
   const found = (search: string, opened: number[]) =>
     foldRows(visibleRows(inventory, { search, attribute: null }, byName), new Set(opened)).map(
       row => `${row.item.name} ${row.fold ?? '-'}`,
     );
 
-  assert.deepEqual(found('myrsky', []), ['Kotateltta forced', 'Sisäteltta forced', 'Myrskynarut -']);
-  assert.deepEqual(found('sisäteltta', []), ['Kotateltta forced', 'Sisäteltta closed']);
-  assert.deepEqual(found('sisäteltta', [3]), ['Kotateltta forced', 'Sisäteltta open', 'Myrskynarut -']);
+  assert.deepEqual(found('myrsky', []), ['Kotateltta forced', 'Kantopussi -', 'Salko -', 'Sisäteltta forced', 'Myrskynarut -']);
+  assert.deepEqual(found('sisäteltta', []), ['Kotateltta forced', 'Kantopussi -', 'Salko -', 'Sisäteltta closed']);
+  assert.deepEqual(found('sisäteltta', [3]).slice(3), ['Sisäteltta open', 'Myrskynarut -']);
   assert.deepEqual(found('kotateltta', []), ['Kotateltta closed']);
+  // A part that does not match and has parts of its own is closed beside the match, and opens by hand.
+  assert.deepEqual(found('salko', []), ['Kotateltta forced', 'Kantopussi -', 'Salko -', 'Sisäteltta closed']);
+  assert.deepEqual(found('salko', [3]).slice(3), ['Sisäteltta open', 'Myrskynarut -']);
 });
 
 test('the list opens sorted by group, and equal items are in order of name', () => {
@@ -200,7 +227,7 @@ test('the list opens sorted by group, and equal items are in order of name', () 
   // The group is searched like the other texts of an item.
   assert.deepEqual(shape(visibleRows(grouped, { search: 'vaatteet', attribute: null }, defaultSort)), ['Sadetakki', 'Untuvatakki']);
   const pair = createInventory([item(1, 'Sukset', { weightGrams: 900 }), item(2, 'Kamina', { weightGrams: 900 })]);
-  assert.deepEqual(shape(visibleRows(pair, all, { key: 'weightGrams', descending: true })), ['Kamina', 'Sukset']);
+  assert.deepEqual(shape(visibleRows(pair, all, { key: 'weight', descending: true })), ['Kamina', 'Sukset']);
 });
 
 test('within a group the items are in order of kind and then of name, and the kind is searched', () => {
@@ -225,16 +252,6 @@ test('within a group the items are in order of kind and then of name, and the ki
   assert.deepEqual(allKinds(shoes), ['kartta', 'kenkä', 'Kenkä', 'takki']);
 });
 
-test('a name written after a kind and a comma is told apart from the kind', () => {
-  assert.deepEqual(kindAndName('tarp, Amok'), { kind: 'tarp', name: 'Amok' });
-  assert.deepEqual(kindAndName(' kengät ,kumiteräkengät, kalossisukka '), { kind: 'kengät', name: 'kumiteräkengät, kalossisukka ' });
-  // The kind is known as soon as the comma is typed, before the name.
-  assert.deepEqual(kindAndName('tarp,'), { kind: 'tarp', name: '' });
-  assert.equal(kindAndName('Amok'), null);
-  assert.equal(kindAndName(', Amok'), null);
-  assert.equal(kindAndName(''), null);
-});
-
 test('the form offers the standard groups and the other groups in use', () => {
   const grouped = createInventory([
     item(1, 'Teltta', { group: 'Majoitus' }),
@@ -253,23 +270,25 @@ test('the form offers the standard groups and the other groups in use', () => {
   assert.deepEqual(groups, [
     'elektroniikka',
     'hygienia ja terveys',
+    'leiri ja tauko',
     'liikkuminen ja kuljetus',
     'majoitus',
     'nukkuminen',
     'ruoka ja juoma',
     'ruokailu',
     'työkalut ja tarvikkeet',
-    'vaatetus ja asusteet',
+    'vaatteet ja asusteet',
     'veneily',
   ]);
   assert.deepEqual(groups.filter(group => !standardGroups.includes(group)), ['veneily']);
 
   assert.deepEqual(matchingChoices(groups, ' JA '), [
     'hygienia ja terveys',
+    'leiri ja tauko',
     'liikkuminen ja kuljetus',
     'ruoka ja juoma',
     'työkalut ja tarvikkeet',
-    'vaatetus ja asusteet',
+    'vaatteet ja asusteet',
   ]);
   assert.deepEqual(matchingChoices(groups, 'sukellus'), []);
   assert.equal(chosenSpelling(groups, ' Majoitus '), 'majoitus');
@@ -283,21 +302,6 @@ test('the wholes above a part are listed from the nearest one outwards', () => {
 
   assert.deepEqual(ids(4), [3, 1]);
   assert.deepEqual(ids(1), []);
-});
-
-test('the items used together are found by id and put in alphabetical order by the given text', () => {
-  const linked = createInventory([
-    item(1, 'Teltta', { usedWith: [2, 3, 4, 5] }),
-    item(2, 'tarppi'),
-    item(3, 'Ämpäri'),
-    item(4, 'kamina'),
-    item(5, 'Kiila 10'),
-    item(6, 'Kiila 9'),
-  ]);
-  const names = (ids: number[]) => itemsOf(linked, ids).sort(byText(other => other.name)).map(other => other.name);
-
-  assert.deepEqual(names(linked.byId.get(1)!.usedWith), ['kamina', 'Kiila 10', 'tarppi', 'Ämpäri']);
-  assert.deepEqual(names([6, 5, 99]), ['Kiila 9', 'Kiila 10']);
 });
 
 test('paths and the tree order name parts under their wholes', () => {

@@ -15,6 +15,11 @@ export interface Item {
   kind: string;
   brand: string;
   weightGrams: number | null;
+  /**
+   * The weight of the item weighed together with its parts, such as a bag with what is in it, or null when
+   * it has not been weighed so. It stands for the weights of the item and its parts added up.
+   */
+  weightWithPartsGrams: number | null;
   quantity: number;
   location: string;
   purchased: string | null;
@@ -27,7 +32,6 @@ export interface Item {
    */
   attributes: string;
   photos: Photo[];
-  usedWith: number[];
 }
 
 /** The items together with the lookups that the list and the form need. */
@@ -44,12 +48,8 @@ export type SortKey =
   | 'kind'
   | 'attributes'
   | 'brand'
-  | 'weightGrams'
-  | 'quantity'
-  | 'totalGrams'
+  | 'weight'
   | 'location'
-  | 'purchased'
-  | 'price'
   | 'notes';
 
 export interface Sort {
@@ -66,11 +66,13 @@ export interface Filter {
 export interface Row {
   item: Item;
   depth: number;
-  /** True when the item is shown only because one of its parts matches the search or a filter. */
+  /** True when the item itself matches the search and the filter. The other rows are there with their whole. */
+  match: boolean;
+  /** True when the item does not match but a part somewhere below it does. Such a row is kept open. */
   context: boolean;
 }
 
-/** Whether the parts of a row are shown. A row that is there only for its matching parts stays open. */
+/** Whether the parts of a row are shown. A row with a match somewhere below it stays open. */
 export type Fold = 'open' | 'closed' | 'forced';
 
 export interface ListRow extends Row {
@@ -110,19 +112,33 @@ export function allParts(inventory: Inventory, item: Item): Item[] {
 export const ownGrams = (item: Item): number | null =>
   item.weightGrams === null ? null : item.weightGrams * item.quantity;
 
-/** Weight of the item together with all its parts, or null when none of them has a weight. */
+/**
+ * Weight of the item together with all its parts, or null when none of them has a weight. An item that has
+ * been weighed with its parts weighs that, whatever weights it and its parts have of their own.
+ */
 export function totalGrams(inventory: Inventory, item: Item): number | null {
-  const known = [item, ...allParts(inventory, item)].map(ownGrams).filter(grams => grams !== null);
+  if (item.weightWithPartsGrams !== null) return item.weightWithPartsGrams;
+  const known = [ownGrams(item), ...partsOf(inventory, item).map(part => totalGrams(inventory, part))].filter(
+    grams => grams !== null,
+  );
   return known.length ? sum(known) : null;
 }
 
+/**
+ * What the item adds to a sum of weights, in which each item is counted once: nothing when a whole above it
+ * has been weighed with its parts, because the item is in that weight already.
+ */
+function countedGrams(inventory: Inventory, item: Item): number {
+  if (wholesAbove(inventory, item).some(whole => whole.weightWithPartsGrams !== null)) return 0;
+  return item.weightWithPartsGrams ?? ownGrams(item) ?? 0;
+}
+
+const isWeighed = (item: Item) => item.weightGrams !== null || item.weightWithPartsGrams !== null;
+
 /** A weight can be entered on a whole or on its parts, so only an item covered by neither is missing one. */
 export function isWeightMissing(inventory: Inventory, item: Item): boolean {
-  if (item.weightGrams !== null || partsOf(inventory, item).length) return false;
-  for (let whole = wholeOf(inventory, item); whole; whole = wholeOf(inventory, whole)) {
-    if (whole.weightGrams !== null) return false;
-  }
-  return true;
+  if (isWeighed(item) || partsOf(inventory, item).length) return false;
+  return !wholesAbove(inventory, item).some(isWeighed);
 }
 
 function wholeOf(inventory: Inventory, item: Item): Item | undefined {
@@ -154,17 +170,6 @@ export function distinct(values: string[]): string[] {
   return [...new Set(values)].sort(collator.compare);
 }
 
-/** Compares values by a text of theirs, in the alphabetical order of the interface. */
-export const byText =
-  <Value>(text: (value: Value) => string) =>
-  (a: Value, b: Value): number =>
-    collator.compare(text(a), text(b));
-
-/** The items with the given ids, such as the ones used together with an item. */
-export function itemsOf(inventory: Inventory, ids: number[]): Item[] {
-  return ids.map(id => inventory.byId.get(id)).filter(item => item !== undefined);
-}
-
 /** The values of a text that has commas between them. */
 const listed = (text: string): string[] =>
   text
@@ -192,9 +197,10 @@ export const allGroups = (inventory: Inventory): string[] =>
 export const standardGroups: readonly string[] = [
   'majoitus',
   'nukkuminen',
+  'leiri ja tauko',
   'liikkuminen ja kuljetus',
   'ruokailu',
-  'vaatetus ja asusteet',
+  'vaatteet ja asusteet',
   'hygienia ja terveys',
   'elektroniikka',
   'työkalut ja tarvikkeet',
@@ -215,16 +221,6 @@ export const groupChoices = (inventory: Inventory): string[] =>
 export const allKinds = (inventory: Inventory): string[] =>
   distinct(inventory.items.map(item => item.kind).filter(Boolean));
 
-/**
- * The owner writes "tarp, Amok" for an item of the kind tarp that is called Amok. Returns the kind and the
- * name written like that, or null when the text has no kind before a comma.
- */
-export function kindAndName(text: string): { kind: string; name: string } | null {
-  const comma = text.indexOf(',');
-  const kind = comma < 0 ? '' : text.slice(0, comma).trim();
-  return kind ? { kind, name: text.slice(comma + 1).trimStart() } : null;
-}
-
 /** The choices of a menu that have the typed text somewhere in them. */
 export function matchingChoices(choices: string[], typed: string): string[] {
   const part = typed.trim().toLocaleLowerCase(locale);
@@ -236,7 +232,8 @@ export const chosenSpelling = (choices: string[], typed: string): string =>
   choices.find(choice => sameText(choice, typed)) ?? typed.trim();
 
 function sortValue(inventory: Inventory, item: Item, key: SortKey): string | number | null {
-  if (key === 'totalGrams') return totalGrams(inventory, item);
+  // The weight column shows the weight of all the pieces of an item and of its parts.
+  if (key === 'weight') return totalGrams(inventory, item);
   return item[key];
 }
 
@@ -282,17 +279,20 @@ export function visibleRows(inventory: Inventory, filter: Filter, sort: Sort): R
 
   const compare = comparer(inventory, sort);
   const rows: Row[] = [];
-  const addLevel = (list: Item[], depth: number, wholeMatches: boolean) => {
+  // A whole is never shown with only some of its parts: once an item is in the list, all its parts are too,
+  // whether they match or not. `inside` tells that the whole of the level is in the list.
+  const addLevel = (list: Item[], depth: number, inside: boolean, underMatch: boolean) => {
     for (const item of [...list].sort(compare)) {
-      // The parts of a match are shown with it, and the wholes above a match are shown for context.
-      const shownWithParts = wholeMatches || matches(item);
-      if (shownWithParts || allParts(inventory, item).some(matches)) {
-        rows.push({ item, depth, context: !shownWithParts });
-        addLevel(partsOf(inventory, item), depth + 1, shownWithParts);
+      const match = matches(item);
+      // Kept open for the match below it. Under a matching whole nothing is, as that whole is opened by hand.
+      const context = !match && !underMatch && allParts(inventory, item).some(matches);
+      if (inside || match || context) {
+        rows.push({ item, depth, match, context });
+        addLevel(partsOf(inventory, item), depth + 1, true, underMatch || match);
       }
     }
   };
-  addLevel(inventory.parts.get(null) ?? [], 0, false);
+  addLevel(inventory.parts.get(null) ?? [], 0, false, false);
   return rows;
 }
 
@@ -326,7 +326,7 @@ export function summarize(inventory: Inventory, rows: Row[]): Summary {
     shown: shown.length,
     total: inventory.items.length,
     pieces: sum(shown.map(item => item.quantity)),
-    grams: sum(shown.map(item => ownGrams(item) ?? 0)),
+    grams: sum(shown.map(item => countedGrams(inventory, item))),
     withoutWeight: shown.filter(item => isWeightMissing(inventory, item)).length,
     value: sum(shown.map(item => (item.price ?? 0) * item.quantity)),
   };

@@ -17,7 +17,7 @@ import { AddRegular } from '@fluentui/react-icons';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { ConfirmDialog } from './ConfirmDialog.tsx';
 import { GearTable } from './GearTable.tsx';
-import { type EditorRequest, ItemEditor } from './ItemEditor.tsx';
+import { type AfterSaving, type EditorRequest, ItemEditor } from './ItemEditor.tsx';
 import { RestartedError, loadItems, messageOf, removeItem, unexpectedMessage } from './api.ts';
 import { euros, integers, kilograms } from './format.ts';
 import {
@@ -35,8 +35,11 @@ import {
 } from './model.ts';
 
 const useStyles = makeStyles({
+  // The page is as high as the window. Its top and bottom stay where they are, and the list scrolls between them.
   page: {
-    minHeight: '100vh',
+    display: 'flex',
+    flexDirection: 'column',
+    height: '100vh',
     boxSizing: 'border-box',
     paddingTop: tokens.spacingVerticalL,
     paddingBottom: tokens.spacingVerticalL,
@@ -44,6 +47,7 @@ const useStyles = makeStyles({
     paddingRight: tokens.spacingHorizontalXXL,
   },
   header: {
+    flexShrink: 0,
     display: 'flex',
     flexWrap: 'wrap',
     alignItems: 'center',
@@ -52,9 +56,11 @@ const useStyles = makeStyles({
   },
   title: { marginRight: 'auto' },
   search: { width: '18rem', maxWidth: '100%' },
-  message: { marginBottom: tokens.spacingVerticalM, overflowWrap: 'anywhere' },
+  message: { flexShrink: 0, marginBottom: tokens.spacingVerticalM, overflowWrap: 'anywhere' },
+  main: { flexGrow: 1, minHeight: 0, display: 'flex', flexDirection: 'column' },
   empty: { color: tokens.colorNeutralForeground3 },
   footer: {
+    flexShrink: 0,
     display: 'flex',
     flexWrap: 'wrap',
     justifyContent: 'space-between',
@@ -112,9 +118,20 @@ export function App() {
   const [editor, setEditor] = useState<(EditorRequest & { key: number }) | null>(null);
   const [removing, setRemoving] = useState<Item | null>(null);
   const openings = useRef(0);
+  // The item that was last on the form. Its row is marked in the list, and each time the form closes the
+  // list is moved to it.
+  const [lastEdited, setLastEdited] = useState<number | null>(null);
+  const [closings, setClosings] = useState(0);
 
-  const openEditor = (request: Partial<EditorRequest> = {}) =>
-    setEditor({ item: null, partOf: null, group: '', kind: '', savedName: null, ...request, key: ++openings.current });
+  const openEditor = (request: Partial<EditorRequest> = {}) => {
+    if (request.item) setLastEdited(request.item.id);
+    setEditor({ item: null, partOf: null, group: '', savedName: null, ...request, key: ++openings.current });
+  };
+
+  function closeEditor() {
+    setEditor(null);
+    setClosings(count => count + 1);
+  }
 
   /**
    * Reads the items and shows them. A quiet load, made when the page is returned to, leaves the page as it
@@ -194,6 +211,8 @@ export function App() {
 
   async function remove(item: Item) {
     setRemoving(null);
+    // The removal is asked for on the form of the item, which closes with it.
+    setEditor(null);
     try {
       await removeItem(item.id);
     } catch (failure) {
@@ -205,8 +224,9 @@ export function App() {
     await load();
   }
 
-  async function afterSave(saved: Item, addNext: boolean) {
-    if (!addNext) setEditor(null);
+  async function afterSave(saved: Item, then: AfterSaving) {
+    setLastEdited(saved.id);
+    if (then === 'close') setEditor(null);
     const current = await load();
     // A saved part must not vanish into a closed whole, so the wholes above it are opened.
     const stored = current && createInventory(current);
@@ -215,11 +235,16 @@ export function App() {
       const above = wholesAbove(stored, savedNow).map(whole => whole.id);
       if (above.length) setOpened(open => new Set([...open, ...above]));
     }
-    // The next item most often belongs to the same whole and group and is of the same kind as the one just saved.
-    if (addNext) {
+    // The next item most often belongs to the same whole and group as the one just saved. Its kind is
+    // nearly always another, so that is left empty.
+    if (then === 'next') {
       const partOf = saved.partOf !== null && stored?.byId.has(saved.partOf) ? saved.partOf : null;
-      openEditor({ partOf, group: saved.group, kind: saved.kind, savedName: saved.name });
+      openEditor({ partOf, group: saved.group, savedName: saved.name });
     }
+    // A part is another thing than its whole, so it starts with nothing but the whole it belongs to.
+    if (then === 'part') openEditor({ partOf: saved.id, savedName: saved.name });
+    // Counted only now, when the saved item is in the list and the wholes above it are open.
+    if (then === 'close') setClosings(count => count + 1);
   }
 
   return (
@@ -261,7 +286,7 @@ export function App() {
           </MessageBar>
         )}
 
-        <main>
+        <main className={styles.main}>
           {rows.length > 0 && (
             <GearTable
               inventory={inventory}
@@ -271,7 +296,8 @@ export function App() {
               onToggle={toggle}
               onEdit={item => openEditor({ item })}
               onAddPart={whole => openEditor({ partOf: whole.id })}
-              onRemove={setRemoving}
+              marked={lastEdited}
+              closings={closings}
             />
           )}
           {loaded && rows.length === 0 && (
@@ -301,9 +327,9 @@ export function App() {
             item={editor.item}
             partOf={editor.partOf}
             group={editor.group}
-            kind={editor.kind}
             savedName={editor.savedName}
-            onClose={() => setEditor(null)}
+            onClose={closeEditor}
+            onRemove={setRemoving}
             onSaved={afterSave}
           />
         )}

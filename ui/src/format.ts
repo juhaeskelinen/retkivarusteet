@@ -9,5 +9,3 @@ export const kilograms = new Intl.NumberFormat(locale, {
   maximumFractionDigits: 2,
 });
 export const euros = new Intl.NumberFormat(locale, { style: 'currency', currency: 'EUR' });
-
-export const day = (date: string) => new Date(`${date}T00:00`).toLocaleDateString(locale);

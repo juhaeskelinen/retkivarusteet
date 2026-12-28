@@ -81,15 +81,23 @@ Valitsimet annetaan `Kaynnista.cmd`:lle tai `node src/main.js`:lle, esimerkiksi
 
 - **Lisää varuste** avaa lomakkeen. Vain nimi on pakollinen.
 - Rivin napsautus listassa missä tahansa sarakkeessa avaa varusteen muokattavaksi. Rivin painikkeet
-  tekevät oman tehtävänsä: nuoli avaa ja sulkee osat, ja rivin lopun painikkeet lisäävät osan, avaavat
-  lomakkeen ja poistavat. Tekstin valitseminen hiirellä vetämällä ei avaa lomaketta. Näppäimistöllä
+  tekevät oman tehtävänsä: nuoli avaa ja sulkee osat, ja plus nimen sarakkeen lopussa lisää osan. Tekstin valitseminen hiirellä vetämällä ei avaa lomaketta. Näppäimistöllä
   lomake avataan varusteen nimestä, joka on linkki.
+- Kun lomake sulkeutuu, lista siirtyy varusteeseen, joka oli viimeksi lomakkeella: rivi vieritetään
+  näkyviin, kohdistus siirtyy sen nimeen ja rivi on merkitty taustavärillä. Näin paikka listassa ei
+  katoa, vaikka varuste olisi uusi tai siirtynyt järjestyksessä. Sama tapahtuu, kun lomake perutaan.
+  Merkintä pysyy, kunnes toinen varuste avataan lomakkeelle tai sivu ladataan uudelleen. Jos varuste ei
+  ole listassa haun tai rajauksen takia, lista ei siirry.
 - Lomakkeen **Tallenna** tallentaa ja sulkee lomakkeen. **Tallenna ja lisää seuraava** tallentaa ja jättää
-  lomakkeen auki seuraavaa varustetta varten: kentät tyhjenevät, mutta ryhmä, laji ja kokonaisuus, jonka osa
-  varuste on, säilyvät, ja lomake näyttää, mikä varuste tallennettiin. Ominaisuudet eivät säily. Näppäimet
+  lomakkeen auki seuraavaa varustetta varten: kentät tyhjenevät, mutta ryhmä ja kokonaisuus, jonka osa
+  varuste on, säilyvät, ja lomake näyttää, mikä varuste tallennettiin. Laji ja ominaisuudet eivät säily. Näppäimet
   Ctrl+Enter tekevät saman. Painike näkyy vain uutta varustetta lisättäessä.
-- Jokaisen rivin lopussa on kolme kuvakepainiketta: plus lisää varusteelle osan, kynä avaa varusteen
-  muokattavaksi ja roskakori poistaa sen. Poisto kysyy vahvistuksen.
+- Rivillä on yksi toimintopainike: plus sarakkeen **Nimi** lopussa lisää varusteelle osan. Muu tehdään
+  varusteen lomakkeella, joka aukeaa riviä napsauttamalla. Erillistä toimintosaraketta rivin lopussa ei
+  ole.
+- Varuste poistetaan sen lomakkeen painikkeesta **Poista**, joka on lomakkeen alareunassa vasemmalla.
+  Poisto kysyy vahvistuksen. Jos vahvistus perutaan, lomake jää auki ja siihen kirjoitettu säilyy. Uuden
+  varusteen lomakkeella painiketta ei ole.
 - Lomake sulkeutuu **Peruuta**-painikkeesta ja Esc-näppäimellä. Napsautus lomakkeen viereen ei sulje sitä.
 - Enter tallentaa lomakkeen mistä tahansa sen tekstikentästä. Kentässä **Huomautukset** Enter tekee
   rivinvaihdon. Kentissä **Ryhmä** ja **Laji** Enter valitsee valikosta nimen, johon on siirrytty
@@ -99,27 +107,41 @@ Valitsimet annetaan `Kaynnista.cmd`:lle tai `node src/main.js`:lle, esimerkiksi
 - Ominaisuusvalikko rajaa listan varusteisiin, joilla on valittu ominaisuus, tai varusteisiin, joilla ei
   ole ominaisuuksia. Valikossa on jokainen käytössä oleva ominaisuus kerran, vaikka varusteen kenttään
   olisi kirjattu useita.
-- Listan sarakkeet alkavat järjestyksessä **Ryhmä**, **Laji**, **Nimi**. Lista on aluksi ryhmän
+- Listan sarakkeet ovat **Ryhmä**, **Laji**, **Nimi**, **Merkki / malli**, **Ominaisuudet**, **Paino**,
+  **Säilytyspaikka** ja **Huomautukset**. Hankintapäivä ja hinta ovat vain
+  lomakkeella. Lista on aluksi ryhmän
   mukaisessa järjestyksessä. Sarakeotsikon napsautus lajittelee sarakkeen mukaan,
   toinen napsautus kääntää järjestyksen. Tyhjät arvot jäävät aina loppuun, ja sarakkeen mukaan
   samanarvoiset varusteet, esimerkiksi saman ryhmän varusteet, ovat lajin ja sen jälkeen nimen mukaisessa
   järjestyksessä. Lajittomat ovat silloin lajillisten jälkeen.
+- Sarake **Paino** kertoo painon ja määrän yhdessä. Kun varustetta on yksi kappale, sarakkeessa on sen
+  paino, esimerkiksi `450 g`. Kun kappaleita on useita, sarakkeessa on niiden yhteispaino ja määrä,
+  esimerkiksi `900 g / 2`. Määrällä on painon jälkeen oma paikkansa, joten painot pysyvät allekkain. Jos
+  painoa ei ole kirjattu, sarakkeessa on pelkkä määrä, esimerkiksi `/ 3`, ja yhden kappaleen rivillä ei
+  mitään. Kappaleen paino näkyy vihjeenä, kun hiiren vie solun päälle, ja lomakkeella. Sarake lajittelee
+  yhteispainon mukaan; kappalepainon tai määrän mukaan ei voi enää lajitella. Kokonaisuuden rivillä on sen
+  paino osineen lihavoituna, ks. [Osat](#osat).
 - Sarakkeen leveyttä säädetään vetämällä sarakeotsikon oikeasta reunasta. Kahva tulee näkyviin, kun
   hiiren vie reunan päälle. Leveydet tallentuvat selaimeen ja ovat voimassa, kun sivu avataan uudelleen
   samassa selaimessa. Listan alle ilmestyvä **Palauta sarakkeiden leveydet** palauttaa oletukset.
   Sarakkeet ovat juuri niin leveitä kuin ne on säädetty: kapeassa ikkunassa lista vierii sivusuunnassa, ja
   saraketta kapeampi sisältö rivittyy tai leikkautuu sarakkeen reunaan.
+- Sivu on ikkunan korkuinen, ja vain lista vierii. Sivun yläosa, jossa ovat otsikko, haku, rajaus ja
+  **Lisää varuste**, pysyy paikallaan, samoin listan sarakeotsikot ja alareunan yhteenveto. Lista vierii
+  omassa alueessaan pysty- ja sivusuunnassa, ja sarakeotsikot liikkuvat sivusuunnassa sarakkeiden mukana.
 - Alareunan yhteenveto kertoo näkyvien varusteiden lukumäärän, kappalemäärän, yhteispainon ja arvon.
+  Arvo lasketaan hinnoista, vaikka hinta ei ole listan sarakkeena.
 
 ### Ryhmä, laji ja ominaisuudet
 
 Varusteen voi luokitella kolmella tavalla:
 
-- **Ryhmä** kertoo, mihin varuste kuuluu, esimerkiksi `majoitus`, `vaatetus ja asusteet` tai `elektroniikka`.
+- **Ryhmä** kertoo, mihin varuste kuuluu, esimerkiksi `majoitus`, `vaatteet ja asusteet` tai `elektroniikka`.
   Varusteella on enintään yksi ryhmä, ja lista on aluksi sen mukaisessa järjestyksessä. Ryhmättömät ovat
-  lopussa. Ryhmä valitaan valikosta. Siinä ovat aina kursiivilla yhdeksän vakioryhmää: `majoitus`,
-  `nukkuminen`, `liikkuminen ja kuljetus`, `ruokailu`, `vaatetus ja asusteet`, `hygienia ja terveys`,
-  `elektroniikka`, `työkalut ja tarvikkeet` ja `ruoka ja juoma`. Muut käytössä olevat ryhmät ovat
+  lopussa. Ryhmä valitaan valikosta. Siinä ovat aina kursiivilla kymmenen vakioryhmää: `majoitus`,
+  `nukkuminen`, `leiri ja tauko`, `liikkuminen ja kuljetus`, `ruokailu`, `vaatteet ja asusteet`,
+  `hygienia ja terveys`, `elektroniikka`, `työkalut ja tarvikkeet` ja `ruoka ja juoma`. Muut käytössä
+  olevat ryhmät ovat
   valikossa tavallisella tekstillä. Uusi ryhmä lisätään kirjoittamalla, katso alla. Ohjelma ei muuta
   varusteiden ryhmiä itse.
 - **Laji** kertoo, mikä varuste on, esimerkiksi `kenkä`, ja nimi kertoo, mikä niistä: laji `kenkä`, nimi
@@ -135,21 +157,9 @@ Ryhmä ja laji ovat kumpikin yksi nimi. Ryhmällä oli aiemmin alaryhmät, jotka
 pilkulla erotettuina. Omistaja poisti alaryhmät 27.12.2026, kun laji tuli. Pilkulla ei ole enää
 ryhmässä erityistä merkitystä.
 
-Lajin voi kirjoittaa myös nimen eteen pilkulla erotettuna: nimi `tarp, Amok` tarkoittaa lajia `tarp` ja
-nimeä `Amok`. Lomake toimii näin:
-
-- Kun kenttään **Nimi** kirjoitetaan pilkku, sitä edeltävä teksti siirtyy heti kenttään **Laji** ja
-  nimeen jää pilkun jälkeinen osa. Kirjoittamista voi jatkaa keskeytyksettä. Sama tapahtuu, kun koko nimi
-  liitetään kerralla.
-- Jos kentässä **Laji** on jo itse valittu tai kirjoitettu laji, pilkku jää nimeen. **Tallenna ja lisää
-  seuraava** -toiminnosta mukana tullut laji sen sijaan väistyy nimeen kirjoitetun tieltä.
-- Vain nimen ensimmäinen pilkku erottaa lajin: `kengät, kumiteräkengät, kalossisukka` on laji `kengät` ja
-  nimi `kumiteräkengät, kalossisukka`.
-- Nimi, jossa oli pilkku jo lomakkeen avautuessa, jää ennalleen, vaikka sitä muokkaisi muualta. Vanhoissa
-  nimissä pilkku on usein kahden asian välissä, kuten osassa `pumppu, suuttimet`. Laji siirtyy, jos
-  pilkun poistaa ja kirjoittaa uudelleen.
-- Sääntö on vain lomakkeessa. Rajapinnan kautta tallennettu nimi jää sellaisekseen.
-- Nimen alkuun ei voi kirjoittaa välilyöntiä.
+Nimi tallentuu sellaisena kuin se on kirjoitettu, pilkkuineen. Lomake ei erota nimestä lajia: 27.–28.12.2026
+nimi `tarp, Amok` tallentui lajiksi `tarp` ja nimeksi `Amok`, ja omistaja poisti säännön 28.12.2026, koska
+se oli liian hankala käyttää. Laji kirjoitetaan tai valitaan kentässä **Laji**.
 
 Ryhmän ja lajin valikot toimivat samalla tavalla. Tässä esimerkkinä ryhmä:
 
@@ -197,35 +207,52 @@ Varusteeseen voi liittää kuvia, esimerkiksi tuotekuvan ja ostokuitin.
 - Listassa varusteen nimen vieressä näkyy kuvien lukumäärä.
 - Tuetut tiedostot ovat ne kuvamuodot, jotka selain osaa avata. PDF-kuitteja ei voi liittää.
 
-### Osat ja yhdessä käytettävät varusteet
+### Osat
 
-Varusteiden välillä on kaksi suhdetta:
+Varuste voi kuulua toiseen varusteeseen sen osana. Osa kulkee kokonaisuutensa mukana, esimerkiksi
+ulkoteltta, sisäteltta ja salko ovat kaminateltan osia. Osa on oma varusteensa, jolla on omat tietonsa, ja
+osalla voi olla omia osia. Muuta suhdetta varusteiden välillä ei ole: suhde **Käytetään yhdessä**
+poistettiin 27.12.2026.
 
-- **Osa** kulkee aina kokonaisuutensa mukana, esimerkiksi ulkoteltta, sisäteltta ja salko ovat
-  kaminateltan osia. Osa on oma varusteensa, jolla on omat tietonsa, ja osalla voi olla omia osia.
-- **Yhdessä käytettävä** on erillinen varuste, jonka voi jättää pois tai vaihtaa, esimerkiksi kamina
-  kaminateltan kanssa. Suhde on molemminpuolinen.
+Näin osat toimivat:
 
-Näin ne toimivat:
-
-- Rivin pluspainike avaa lomakkeen, jossa uusi varuste on valmiiksi kyseisen varusteen osa. Lomakkeen valinta
-  **Osa varusteesta** siirtää varusteen toisen osaksi tai irrottaa sen.
-- Lomakkeen kohdassa **Käytetään yhdessä** varusteita lisätään valikosta ja poistetaan napsauttamalla merkkiä.
-  Linkki näkyy listassa molempien varusteiden nimen alla. Yhdessä käytettävät varusteet ovat sekä listassa
-  että lomakkeessa aakkosjärjestyksessä.
+- Lomakkeen kenttä **Kuuluu varusteeseen** liittää lomakkeen varusteen toisen varusteen osaksi, siirtää
+  sen toiseen kokonaisuuteen tai irrottaa sen. Kenttä on lomakkeella samalla rivillä kentän
+  **Merkki / malli** kanssa, sen oikealla puolella.
+- Lomakkeen painike **Lisää osa varusteeseen** tallentaa lomakkeen varusteen ja avaa uuden lomakkeen sen
+  osalle. Osan lomakkeessa **Tallenna ja lisää seuraava** jatkaa saman kokonaisuuden seuraavaan osaan, ja
+  **Lisää osa varusteeseen** tekee osalle oman osan. Jos lomakkeessa on virhe, esimerkiksi nimi puuttuu,
+  mitään ei tallenneta eikä uutta lomaketta avata.
+- Rivin pluspainike listassa avaa suoraan lomakkeen, jossa uusi varuste on valmiiksi kyseisen varusteen osa.
 - Osat näkyvät listassa sisennettyinä kokonaisuutensa alla. Lajittelu järjestää kunkin tason erikseen.
 - Kokonaisuuden nimen edessä on nuoli, josta sen osat saa näkyviin ja takaisin piiloon. Kaikki
   kokonaisuudet ovat kiinni, kun sivu ladataan; tilaa ei tallenneta. Kun osa tallennetaan lomakkeelta,
   sen kokonaisuus aukeaa, jotta tallennettu osa näkyy. Sulkeminen vaikuttaa vain siihen, mitä lista
   näyttää: yhteenveto laskee myös piilossa olevat osat.
-- Haku ja ominaisuuden mukainen rajaus näyttävät osuman lisäksi kokonaisuudet, joihin se kuuluu. Kokonaisuus, joka
-  näkyy vain siksi, että sen osa osuu hakuun, on auki, eikä sitä voi sulkea haun aikana. Kokonaisuus,
-  joka osuu hakuun itse, on kiinni kuten muutkin, ja sen osat saa näkyviin nuolesta.
-- Kokonaisuuden **Paino yht.** on sen oma paino ja osien painot yhteensä, ja se näkyy lihavoituna. Paino
-  kirjataan siis joko kokonaisuudelle tai osille, ei molemmille, koska yhteenveto laskee jokaisen rivin
-  painon kerran.
+- Haku ja ominaisuuden mukainen rajaus näyttävät osuman lisäksi kokonaisuudet, joihin se kuuluu, ja
+  jokaisen listassa olevan kokonaisuuden kaikki osat. Avattu kokonaisuus näkyy siis aina kokonaan, oli
+  haku päällä tai ei. Rivit, jotka eivät itse osu hakuun, ovat himmeämmällä tekstillä, jotta osumat
+  erottuvat. Kokonaisuus, jonka jokin osa osuu hakuun, on auki, eikä sitä voi sulkea haun aikana.
+  Kokonaisuus, joka osuu hakuun itse, on kiinni kuten muutkin, ja sen osat saa näkyviin nuolesta. Samoin
+  osuman vieressä oleva osa, jolla on omia osia, on kiinni ja aukeaa nuolesta.
+- Yhteenveto laskee haun aikana kaikki listaan kuuluvat rivit, myös himmeät.
+- Kokonaisuuden **Paino** listassa on sen paino osineen, ja se näkyy lihavoituna. Painon voi antaa
+  kahdella tavalla:
+  - **Laskettu:** kokonaisuuden oma paino (**Paino, g/kpl** kertaa määrä) ja osien painot yhteensä. Näin
+    on, kun lomakkeen kenttä **Paino osineen, g** on tyhjä. Punnitsematon osa ei silloin ole summassa.
+  - **Punnittu:** lomakkeen kenttään **Paino osineen, g** kirjattu paino, esimerkiksi täyden pussin 800 g.
+    Se korvaa lasketun summan, joten kaikkia osia ei tarvitse punnita. Kokonaisuuden oma paino, esimerkiksi
+    tyhjän pussin 60 g, ja osien painot säilyvät ja näkyvät omilla riveillään, mutta niitä ei lasketa
+    kokonaisuuden painoon eikä yhteenvetoon toiseen kertaan. Solun vihje kertoo, että paino on punnittu, ja
+    kokonaisuuden oman painon.
+- Punnittu paino on koko rivin paino osineen, ei kappaleen: se ei kerry määrällä. Ohjelma ei vertaa sitä
+  osien painoihin, joten se voi olla pienempi kuin osien summa, jos luvut on kirjattu niin.
+- Punnittu kokonaisuus voi olla toisen kokonaisuuden osa. Ylempi kokonaisuus laskee sen silloin punnitun
+  painon mukaan.
+- Yhteenveto laskee jokaisen rivin painon kerran. Punnitun kokonaisuuden osia se ei laske lainkaan, koska
+  ne ovat jo punnitussa painossa.
 - Yhteenvedon "paino puuttuu" laskee varusteet, joilla ei ole painoa eikä osia ja joiden kokonaisuudellekaan
-  ei ole kirjattu painoa.
+  ei ole kirjattu omaa tai punnittua painoa.
 - Kokonaisuuden poisto poistaa myös sen osat ja niiden kuvat. Vahvistus kertoo, montako osaa poistuu.
 
 ## Kentät
@@ -239,12 +266,12 @@ Näin ne toimivat:
 | Merkki / malli | `brand` | `items.brand` | teksti |
 | Paino, g/kpl | `weightGrams` | `items.weight_grams` | kokonaisluku ≥ 0 tai tyhjä |
 | Määrä, kpl | `quantity` | `items.quantity` | kokonaisluku ≥ 0, oletus 1 |
+| Paino osineen, g | `weightWithPartsGrams` | `items.weight_with_parts_grams` | kokonaisluku ≥ 0 tai tyhjä: varuste osineen punnittuna |
 | Säilytyspaikka | `location` | `items.location` | teksti |
 | Hankittu | `purchased` | `items.purchased` | päivä muodossa `VVVV-KK-PP` tai tyhjä |
 | Hinta, €/kpl | `price` | `items.price` | luku ≥ 0 tai tyhjä, pyöristetään sentteihin |
 | Huomautukset | `notes` | `items.notes` | teksti |
-| Osa varusteesta | `partOf` | `items.part_of` | kokonaisuuden `id` tai tyhjä |
-| Käytetään yhdessä | `usedWith` | taulu `links` | lista varusteiden `id`:itä |
+| Kuuluu varusteeseen | `partOf` | `items.part_of` | kokonaisuuden `id` tai tyhjä |
 | Kuvat | `photos` | taulu `photos` | lista kuvien tunnisteita ja kuvatekstejä |
 
 Lisäksi jokaisella varusteella on `id`, jonka tietokanta antaa.
@@ -254,12 +281,10 @@ Lisäksi jokaisella varusteella on `id`, jonka tietokanta antaa.
 Tietokanta on yksi SQLite-tiedosto, oletuksena `data/varusteet.db`. Ohjelma luo sen ensimmäisellä
 käynnistyksellä. Tiedoston voi avata esimerkiksi DB Browser for SQLite -ohjelmalla.
 
-Tauluja on kolme:
+Tauluja on kaksi:
 
 - `items`: yksi rivi varustetta kohti. `part_of` viittaa kokonaisuuteen, jonka osa varuste on,
   `group_name` on varusteen ryhmä, `kind` sen laji ja `attributes` sen ominaisuudet.
-- `links`: yksi rivi jokaista yhdessä käytettävien varusteiden paria kohti. `item_id` on parin pienempi
-  `id` ja `other_id` suurempi.
 - `photos`: yksi rivi kuvaa kohti. Kuva itse on sarakkeessa `content`, joten tietokanta on edelleen yksi
   tiedosto ja kuvat ovat mukana sen kopioissa.
 
@@ -271,9 +296,9 @@ Tietokanta valvoo eheyttä itse, myös toisessa ohjelmassa tehdyissä muutoksiss
   tietokanta ei valvo:
   ohjelma järjestää ne tallentaessaan, mutta toisessa ohjelmassa kirjoitettu teksti jää sellaisekseen,
   kunnes varuste tallennetaan ohjelman lomakkeella.
-- `part_of`, `links` ja `photos` voivat viitata vain olemassa oleviin varusteisiin, eikä varuste voi olla
+- `part_of` ja `photos` voivat viitata vain olemassa oleviin varusteisiin, eikä varuste voi olla
   itsensä osa.
-- Kun varuste poistetaan, tietokanta poistaa sen osat, kuvat ja linkit.
+- Kun varuste poistetaan, tietokanta poistaa sen osat ja kuvat.
 
 Yhtä asiaa tietokanta ei pysty estämään: osien kehää, jossa varuste on toisessa ohjelmassa merkitty oman
 osansa osaksi. Ohjelma huomaa kehän ja näyttää virheen, joka nimeää kehässä olevat varusteet.
@@ -318,6 +343,8 @@ Rakenneversiot tähän asti:
 | 7 | sarake `items.attributes`; olemassa olevilla varusteilla ei ole ominaisuuksia |
 | 8 | sarakkeet `items.season` ja `items.is_abstract` poistettiin. Jos varusteella oli vielä kausi, se lisättiin sen ominaisuuksien loppuun; abstraktista varusteesta tuli tavallinen varuste |
 | 9 | sarake `items.kind`; olemassa olevilla varusteilla ei ole lajia. Alaryhmien poisto ei muuttanut rakennetta: ryhmä, jossa on alaryhmiä, on sen jälkeen yksi ryhmän nimi pilkkuineen |
+| 10 | taulu `links` poistettiin; siinä olleet yhdessä käytettävien varusteiden parit poistuivat |
+| 11 | sarake `items.weight_with_parts_grams`; olemassa olevia varusteita ei ole punnittu osineen |
 
 ### Vedos JSON-muodossa
 
@@ -390,13 +417,16 @@ ja luvussa, joissa se on kuvatiedosto. Virhevastaus on muotoa `{ "error": "selit
 paitsi `/api/restart`) pitää olla otsake `X-Instance`, jonka arvo on viimeksi luettu `instance`. Muuten
 vastaus on `409`: pyytäjä on ladattu ennen uudelleenkäynnistystä ja voi olla vanhempaa versiota.
 
-Virheellinen varuste saa vastauksen `400`. Virheellinen on myös varuste, jonka `partOf` tai `usedWith`
+Virheellinen varuste saa vastauksen `400`. Virheellinen on myös varuste, jonka `partOf`
 viittaa olemattomaan varusteeseen tai siihen itseensä tai tekisi osista kehän, ja kuva, jonka sisältö ei
 ole JPEG-, PNG- tai WebP-tiedosto. Varattu tietokanta ja toisessa ohjelmassa tehty osien kehä saavat
 vastauksen `500`.
 
-Vastauksissa `usedWith` luettelee linkit molemmilla varusteilla. Lisäyksessä ja muokkauksessa `usedWith`
-on varusteen kaikkien linkkien lista: listasta puuttuva linkki poistuu myös toiselta varusteelta.
+Kenttää `usedWith` ei enää ole, ja pyynnössä se ohitetaan.
+
+`weightWithPartsGrams` on varusteen paino osineen punnittuna tai `null`. Jos se puuttuu pyynnöstä, arvo on
+`null`. Palvelin vain tallentaa sen; painojen laskenta on käyttöliittymässä (`totalGrams` ja `summarize`
+tiedostossa `ui/src/model.ts`).
 
 `group` ja `kind` ovat kumpikin yksi nimi. Palvelin poistaa niistä vain välilyönnit alusta ja lopusta;
 kirjoitusasun yhtenäistää käyttöliittymä, ei palvelin.
@@ -501,7 +531,7 @@ selaimessa.
 
 Kokeiltu Windowsissa Node 24.19.0:lla SQLite-tietokannan kanssa:
 
-- `npm test`: tietokantakerros, ominaisuudet ja kuvat, tietokannan omat eheyssäännöt, päivitys versioista 1, 3, 4, 5, 6, 7 ja 8,
+- `npm test`: tietokantakerros, ominaisuudet ja kuvat, tietokannan omat eheyssäännöt, päivitys versioista 1, 3, 4, 5, 6, 7, 8 ja 9,
   JSON-tuonti, JSON-vedos, HTTP-rajapinta, käännetyn käyttöliittymän tarjoilu, sivu ilman käännöstä,
   uudelleenkäynnistys ja käyttöliittymän listalogiikka.
 - `npm run typecheck` ja `npm run build`.
@@ -527,13 +557,91 @@ Kokeiltu Windowsissa Node 24.19.0:lla SQLite-tietokannan kanssa:
   ilman käännöstä ja näytti sivullaan asennuskomennot, tarjoili sen jälkeen käyttöliittymän.
 
 Käyttöliittymä Chromium-pohjaisessa selaimessa, kopiolla oikeasta tietokannasta. Selainta ohjattiin
-ohjelmallisesti, eikä sen sivu ollut näkyvissä. Kenttä **Kausi**, abstrakti varuste ja alaryhmät on sittemmin
-poistettu, joten niitä koskevat kohdat kertovat, mitä kokeiltiin silloin, kun ne olivat ohjelmassa. Kenttä
+ohjelmallisesti, eikä sen sivu ollut näkyvissä. Kenttä **Kausi**, abstrakti varuste, alaryhmät ja suhde
+**Käytetään yhdessä** on sittemmin
+poistettu, ja kenttä **Kuuluu varusteeseen** oli nimeltään Osa varusteesta, joten niitä koskevat kohdat kertovat, mitä kokeiltiin silloin, kun ne olivat ohjelmassa. Kenttä
 **Ominaisuudet** oli useimmissa kokeiluissa nimeltään Attribuutit. Kausi
 oli lisäksi useimmissa näistä kokeiluista vielä nimeltään
 Kategoriat tai Tunnisteet ja kenttä, johon arvot lisättiin yksi kerrallaan merkeiksi. Kohdat, joissa
 puhutaan kategorioista, on ajettu sillä kentällä eikä uudelleen nykyisellä tekstikentällä:
 
+- Kokonaisuus kokonaan haussa, 28.12.2026 kopiolla, jossa oli 187 varustetta: haku `naskalit` näytti
+  kokonaisuuden `vakiovarustepussi` avattuna ja sen kaikki 14 osaa. Vain `naskalit` oli tavallisella
+  tekstillä; kokonaisuus ja muut 13 osaa olivat himmeämmällä. Kokonaisuuden nuoli ei ollut käytössä, ja
+  yhteenveto näytti 15 / 187 varustetta. Haku `vakiovarustepussi` näytti kokonaisuuden kiinni, ja nuoli
+  avasi sen kaikki 14 osaa himmeinä. Haun tyhjennys palautti koko listan ilman himmeitä rivejä.
+  Ominaisuusrajaus `talvi` näytti neljä osumaa ja niiden kokonaisuudet osineen, yhteensä 17 riviä.
+- Lajin erottaminen nimestä poistettu, 28.12.2026 kopiolla, jossa oli 185 varustetta: kentän **Nimi**
+  alla ei ollut vihjettä. Uusi varuste, jonka nimeksi kirjoitettiin `tarp, Kokeilu` ja jonka laji jäi
+  tyhjäksi, tallentui nimellä `tarp, Kokeilu` ilman lajia. Vanha lajiton varuste `teltta, msr
+  hyttysteltta` avattiin ja tallennettiin Enterillä koskematta: mikään sen kentistä ei muuttunut.
+- Rivin toiminnot 28.12.2026 kopiolla, jossa oli 185 varustetta: listassa ei ollut toimintosaraketta, ja
+  rivillä olivat vain osien nuoli, nimi ja **Lisää osa** sarakkeen **Nimi** oikeassa reunassa, joka
+  rivillä samassa kohdassa. Lista oli oletusleveyksillä 1251 kuvapistettä leveä. **Lisää osa** avasi osan
+  lomakkeen avaamatta varusteen lomaketta, ja Esc palautti kohdistuksen painikkeeseen. Varusteen
+  lomakkeella **Poista** oli alareunassa vasemmalla ja **Peruuta** ja **Tallenna** oikealla; uuden
+  varusteen ja uuden osan lomakkeella painiketta ei ollut. **Poista** avasi vahvistuksen lomakkeen päälle.
+  Esc sulki vain vahvistuksen: lomake oli auki, siihen kirjoitettu huomautus oli tallella ja kohdistus
+  oli painikkeessa **Poista**. Enter tekstikentässä tallensi edelleen eikä poistanut. Vahvistettu poisto
+  sulki lomakkeen ja poisti varusteen listasta ja kannasta; kokonaisuuden vahvistus kertoi osien määrän,
+  ja neljän osan kokonaisuus poistui osineen. Poiston jälkeen sivu ei jäänyt ruudunlukijoilta piiloon.
+  Kohdistus jäi poiston jälkeen sivun alkuun, kuten ennenkin.
+- Osineen punnittu paino 28.12.2026 kopiolla, jonka rakenne päivittyi versiosta 10 versioon 11 ja jossa
+  oli 186 varustetta: kopio `varusteet.db.v10.bak` syntyi, eikä yhdelläkään varusteella ollut punnittua
+  painoa. Lomakkeella olivat rivit **Paino, g/kpl** ja **Määrä, kpl**, **Paino osineen, g** ja
+  **Säilytyspaikka**, **Hankittu** ja **Hinta**. Pussi, jonka oma paino oli 60 g ja jonka yhdellä osalla
+  oli painona 50 g, näkyi ensin lihavoituna `110 g` ja vihjeenä **Paino osineen**. Kun kenttään
+  **Paino osineen, g** kirjoitettiin 800 ja lomake tallennettiin Enterillä, rivillä oli lihavoituna
+  `800 g`, vihjeenä "Punnittu paino osineen, ilman osia 60 g", ja yhteenvedon paino nousi 0,11 kilosta
+  0,80 kiloon. Kun toiselle osalle kirjattiin 2 × 85 g, osan rivillä oli `170 g / 2`, ja pussin paino ja
+  yhteenveto pysyivät 800 grammassa. Kun punnittu paino tyhjennettiin, pussin paino oli laskettu `280 g`
+  ja yhteenveto 0,28 kg. Negatiivista arvoa selain ei päästänyt tallentamaan.
+- Lomakkeen kenttien paikka 27.12.2026 kopiolla, jossa oli 184 varustetta: **Merkki / malli** ja
+  **Kuuluu varusteeseen** olivat samalla rivillä vierekkäin ja yhtä leveät, kenttien **Ryhmä** ja **Laji**
+  alla ja kentän **Ominaisuudet** yllä. Sarkain siirtyi merkistä kokonaisuuden valintaan ja siitä
+  ominaisuuksiin. Merkki ja valittu kokonaisuus tallentuivat Enterillä ja näkyivät, kun lomake avattiin
+  uudelleen. Valikko ei levittänyt lomaketta. **Hinta** jäi rivilleen yksin.
+- Yhdistetty painosarake 27.12.2026 kopiolla, jossa oli 183 varustetta ja jonka yhdeksälle varusteelle
+  annettiin kokeilua varten painoja ja määriä; omistajan aineistossa ei vielä ollut painoja, ja jokaisen
+  varusteen määrä oli 1. Sarakkeet olivat **Ryhmä**, **Laji**, **Nimi**, **Merkki / malli**,
+  **Ominaisuudet**, **Paino**, **Säilytyspaikka**, **Huomautukset**. Yksi kappale näkyi muodossa `85 g`,
+  kaksitoista 60 gramman kappaletta muodossa `720 g / 12` ja vihjeenä `60 g/kpl`, kolme painotonta
+  muodossa `/ 3` ja nolla kappaletta muodossa `0 g / 0`. Kokonaisuus, jonka oma paino oli 300 g ja jonka
+  osat olivat 2 × 450 g ja 120 g, näkyi lihavoituna `1 320 g` ja vihjeenä **Paino osineen**. Painojen oikea
+  reuna oli jokaisella rivillä samassa kohdassa. Sarake lajitteli yhteispainon mukaan, ja osat pysyivät
+  kokonaisuutensa alla. Lista oli oletusleveyksillä 1359 kuvapistettä leveä.
+- Paikallaan pysyvä yläosa 27.12.2026 kopiolla, jossa oli 183 varustetta, 1024 × 768 kuvapisteen
+  ikkunassa: sivu itse ei vierinyt. Kun lista vieritettiin loppuun, sivun yläosa, sarakeotsikot ja
+  alareunan yhteenveto pysyivät samoissa kohdissa. Sarakeotsikot peittivät alleen vierivät rivit ja
+  lajittelivat edelleen, ja sivusuunnassa vieritettäessä otsikot pysyivät sarakkeidensa kohdalla. Listan
+  loppuun järjestynyt uusi varuste vieritettiin näkyviin listan alueen sisällä, ja listan alkuun siirtynyt
+  varuste näkyi sarakeotsikoiden alapuolella eikä niiden takana. Kuuden rivin haulla yhteenveto pysyi
+  ikkunan alareunassa.
+- Viimeksi muokattu varuste ja listan sarakkeet 27.12.2026 kopiolla, jossa oli 183 varustetta. Listan
+  lopusta riviä napsauttamalla avattu ja Enterillä tallennettu varuste: kohdistus oli sen nimessä, rivi
+  oli näkyvissä ja merkitty. Enter avasi saman varusteen uudelleen; kun sille annettiin ryhmä ja laji,
+  jotka siirsivät sen listan alkuun, sivu vieri alkuun ja kohdistus ja merkintä olivat varusteessa. Sivun
+  yläreunan painikkeesta lisätty uusi varuste, joka järjestyi listan loppuun, vieritettiin näkyviin niin,
+  että sen alle jäi tilaa. Peruttu lomake jätti kohdistuksen ja merkinnän avattuun varusteeseen eikä
+  siirtänyt sivua. Suljettuun kokonaisuuteen tallennettu osa: kokonaisuus aukesi ja osa oli näkyvissä,
+  kohdistettu ja merkitty. Sivu ei jäänyt ruudunlukijoilta piiloon. Sarakkeet olivat **Ryhmä**, **Laji**,
+  **Nimi**, **Merkki / malli**, **Ominaisuudet**, **Paino/kpl**, **Määrä**, **Paino yht.**,
+  **Säilytyspaikka**, **Huomautukset**. Lomakkeella annetut hankintapäivä ja hinta tallentuivat, ja
+  yhteenvedon arvo kasvoi hinnan verran. Lista oli oletusleveyksillä 1501 kuvapistettä leveä.
+- Osat lomakkeelta, suhteen **Käytetään yhdessä** poisto ja lomakkeen kenttien järjestys 27.12.2026
+  kopiolla, jonka rakenne päivittyi versiosta 9 versioon 10 ja jossa oli 180 varustetta: kopio
+  `varusteet.db.v9.bak` syntyi, 73 osaa olivat tallella, eikä kopiossa ollut yhtään yhdessä käytettävien
+  paria, joten parien poistuminen on vain testissä. Lomakkeessa ei ollut kohtaa **Käytetään yhdessä** eikä
+  listassa sen riviä. Kentän nimi oli **Kuuluu varusteeseen**, ja **Merkki / malli** oli ennen kenttää
+  **Ominaisuudet**. **Lisää osa varusteeseen** tyhjällä nimellä ei tallentanut mitään. Uuden varusteen
+  lomakkeelta se tallensi varusteen ja avasi lomakkeen **Lisää osa**, jossa kokonaisuus oli valittuna ja
+  muut kentät tyhjät; **Tallenna ja lisää seuraava** jatkoi saman kokonaisuuden seuraavaan osaan, ja
+  painike osan lomakkeella teki osalle oman osan. Lista näytti osat kokonaisuuksiensa alla. Olemassa
+  olevan varusteen lomakkeelta painike tallensi lomakkeella tehdyn muutoksen ennen osan lomakkeen
+  avaamista. Kenttä **Kuuluu varusteeseen** siirsi varusteen toisen osaksi.
+- Laji seuraavassa lomakkeessa samana päivänä kopiolla, jossa oli 182 varustetta: **Tallenna ja lisää
+  seuraava** säilytti ryhmän ja kokonaisuuden ja jätti lajin tyhjäksi, sekä nimeen kirjoitetun että
+  kenttään kirjoitetun lajin jälkeen. Pilkuton nimi tallentui ilman lajia.
 - Rivin napsautus ja nimi **Ominaisuudet** kopiolla, jossa oli 170 varustetta. Napsautus rivin kuudessa
   eri sarakkeessa avasi saman varusteen lomakkeen, samoin napsautus rivin viimeisen solun tyhjässä
   kohdassa. Osien nuoli avasi osat avaamatta lomaketta, **Lisää osa** avasi osan lomakkeen, **Poista**
@@ -559,7 +667,9 @@ puhutaan kategorioista, on ajettu sillä kentällä eikä uudelleen nykyisellä 
   täsmälleen ne 11 ryhmää, joissa oli varusteita. Yhdelle varusteelle
   kirjoitetut uusi ryhmä ja uusi laji olivat tallennuksen jälkeen valikoissa, ja kun ne tyhjennettiin
   varusteelta, ne olivat poissa valikoista.
-- Laji nimen edessä kopiolla, jossa oli 170 varustetta. Näppäin kerrallaan kirjoitettu `tarp,` siirsi
+- Laji nimen edessä kopiolla, jossa oli 170 varustetta, kun lomake vielä siirsi lajin kenttäänsä heti
+  pilkkua kirjoitettaessa. Omistaja poisti sen käytöksen 27.12.2026, katso Firefoxin kokeilut alla.
+  Näppäin kerrallaan kirjoitettu `tarp,` siirsi
   lajin kenttäänsä ja tyhjensi nimen, kohdistus pysyi nimessä ja kirjoitus jatkui; toinen pilkku jäi
   nimeen. Kerralla syötetty `TARP, Koe-Skjold` jakautui ja tallentui lajiksi `tarp`. **Tallenna ja lisää
   seuraava** toi lajin seuraavaan lomakkeeseen, pilkuton nimi piti sen ja `reppu, Koe-harmaa` vaihtoi sen
@@ -693,6 +803,18 @@ Käyttöliittymä Firefox 153:ssa ilman näkyvää ikkunaa, ohjelmallisesti ohja
   ruudunlukijoilta piiloon.
 - Tämä ajettiin ennen kuin lista sai hierarkian nuolet, ryhmän ja säädettävät sarakeleveydet ja lomake
   ominaisuudet ja ryhmän valikon. Niitä ei ole kokeiltu Firefoxissa.
+- Laji nimen edessä 27.12.2026, kopiolla, jossa oli 175 varustetta. Uuteen lomakkeeseen näppäin kerrallaan
+  kirjoitettu `  ilmapumppu, Koe-Widget` pysyi kentässä täsmälleen kirjoitettuna, alun välilyönnit
+  mukaan lukien, ja kenttä **Laji** pysyi tyhjänä. **Tallenna ja lisää seuraava** tallensi lajin
+  `ilmapumppu` ja nimen `Koe-Widget`. Seuraavassa lomakkeessa laji oli mukana; nimi `puukko, Koe-Mora`
+  tallentui lajiksi `puukko`, ja pilkuton nimi sen jälkeen piti mukana tulleen lajin. Lomakkeella
+  kirjoitettu laji `teltta` pysyi ja nimi `Koe-kupoli, oranssi` tallentui pilkkuineen. `Koe-pelkka,`
+  tallentui nimeksi sellaisenaan. Varuste, joka oli kannassa nimellä `ilmapumppu, Exped Widget` ilman
+  lajia, avattiin ja tallennettiin Enterillä muuttamatta mitään: siitä tuli laji `ilmapumppu` ja nimi
+  `Exped Widget`. Samoin osasta `pumppu, suuttimet` tuli laji `pumppu` ja nimi `suuttimet`.
+- Omistajan 27.12.2026 ilmoittamaa vikaa, jossa uuden varusteen nimeksi kirjoitettu `ilmapumppu, Exped
+  Widget` tallentui ilman lajia silloin, kun laji vielä siirrettiin kirjoitettaessa, ei saatu toistettua:
+  samassa Firefoxissa laji siirtyi uudella lomakkeella. Syy jäi selvittämättä.
 
 Kokeiltu aiemmilla versioilla, ei ajettu uudelleen käyttöliittymän vaihdon jälkeen:
 
@@ -738,9 +860,20 @@ kanssa:
   GitHub-tilillään, eikä ennen sitä työnnetä.
 - Leveällä näytöllä varustelista on raskas lukea. Tämä korjataan yhdessä omistajan kanssa. Sarakkeiden
   leveyttä voi nyt säätää, eivätkä sarakkeet enää veny ikkunan levyisiksi. Oletusleveyksillä lista on
-  1703 kuvapistettä leveä, joten sitä kapeammassa ikkunassa se vierii sivusuunnassa.
+  1251 kuvapistettä leveä, joten sitä kapeammassa ikkunassa se vierii sivusuunnassa.
 - Sarakkeiden leveyttä ei voi säätää näppäimistöllä, eikä sarakkeita voi piilottaa tai järjestää
   uudelleen. Näitä ei ole pyydetty.
+- Rivin toiminnot. Rivin lopun toimintopainikkeet olivat omistajan mukaan kankeat, ja hän valitsi
+  28.12.2026 ehdotetuista vaihtoehdoista sen, joka on nyt tehty: toimintosarake pois, **Poista**
+  lomakkeelle ja yksi **Lisää osa** -painike nimen sarakkeeseen. Nämä ehdotetut vaihtoehdot jäivät
+  tekemättä, eikä niitä tehdä pyytämättä:
+  - painikkeet näkyvissä vain, kun riviä osoitetaan tai se on kohdistettu
+  - toimintosarake kiinnitettynä listan alueen oikeaan reunaan
+  - kolmen pisteen valikko riville ja sama valikko hiiren oikealla painikkeella
+  - rivien valinta valintaruuduilla ja toiminnot sivun yläosaan; tämä sopisi retkilistan poimintaan.
+
+  Lähteinä olivat IBM:n Carbonin ja Red Hatin PatternFlyn taulukko-ohjeet, Nielsen Norman Groupin ohje
+  kontekstivalikoista ja Fluent 2:n valikko-ohje.
 - Suodatetut näkymät.
 - Retkilista, jossa ovat yhdelle retkelle valitut varusteet. Listan pitää voida monistaa uuden retken
   pohjaksi, ja siinä pitää olla valintaruudut, joilla merkitään, mitä on jo pakattu. Omistajan linjaus
@@ -784,7 +917,7 @@ vastaavat tämän ohjelman kenttiä näin:
 
 | Ehdotuksessa | Tässä ohjelmassa |
 |---|---|
-| pääkategoria, 8–9 vakioryhmää | **Ryhmä** ja sen yhdeksän vakioryhmää, joiden nimet omistaja on muuttanut omikseen |
+| pääkategoria, 8–9 vakioryhmää | **Ryhmä** ja sen kymmenen vakioryhmää, joiden nimet omistaja on muuttanut omikseen tai lisännyt |
 | tagit käyttötarkoitukselle ja kaudelle (`talvi`, `sade`, `leiri`) | **Ominaisuudet** |
 | liput `is_worn` ja `is_consumable` | **Ominaisuudet** `puettava` ja `kulutustavara` |
 
@@ -802,7 +935,12 @@ sadevaatteet, koska rajaukset ja kaaviot pirstoutuvat. Tekemättä ja sopimatta:
   `kantovälineet` on `liikkuminen ja kuljetus` ja `navigointi ja työkalut` on `työkalut ja tarvikkeet`.
   Samalla hän päätti, että vakioryhmät ovat valikossa aina ja aina kursiivilla, jolloin ohjelman ei
   tarvitse katsoa, onko ryhmä käytössä. Avustaja poisti ryhmät samana päivänä hetkeksi, kun omistaja
-  kysyi, miten käyttämättömän ryhmän saa pois, ja omistaja pyysi ne takaisin.
+  kysyi, miten käyttämättömän ryhmän saa pois, ja omistaja pyysi ne takaisin. Omistaja lisäsi 28.12.2026
+  kymmenennen vakioryhmän `leiri ja tauko`. Samana päivänä hän huomautti, että nimessä `vaatetus ja
+  asusteet` sanat ovat eri muodossa, ja vakioryhmän nimi on nyt `vaatteet ja asusteet`. Uuden nimen
+  valitsi avustaja. Tietokannassa oli silloin 11 varustetta ryhmässä `vaatetus ja asusteet`. Omistajan
+  pyynnöstä niiden ryhmä vaihdettiin samana päivänä uuteen nimeen rajapinnan kautta; muut kentät eivät
+  muuttuneet, ja kannasta otettiin sitä ennen kopio `data/varusteet.db.ennen-ryhman-vaihtoa.bak`.
 - Tietokannassa oli 27.12.2026 vakioryhmien lisäksi ryhmät `kuljetus`, `liikkuminen`, `veneily` ja
   `yöpyminen`. Niiden yhdistäminen vakioryhmiin on omistajan päätös.
 - Omistajan määrittely 27.12.2026: ryhmä on joukko, josta valitaan valikosta ja johon pitää voida lisätä.
@@ -826,17 +964,17 @@ katso "Ryhmä, laji ja ominaisuudet" kohdassa "Käyttö". Tekemättä ja sopimat
   melontaa, ja sellainen jaottelu voi tulla myöhemmin retkille. Nimeä ei ole vaihdettu. Koodissa,
   rajapinnassa ja tietokannassa kenttä on `kind`, joten vaihto koskee vain käyttöliittymän tekstejä ja
   tätä ohjetta.
-- Omistajan määrittely 27.12.2026: nimi `tarp, Amok` tarkoittaa lajia `tarp` ja nimeä `Amok`. Lomake
-  tekee tämän, kun pilkku kirjoitetaan. Olemassa olevia nimiä ei ole muutettu. Tietokannassa oli
-  27.12.2026 lajittomia päätason varusteita, joiden nimessä on pilkku, 21, esimerkiksi `reppu, harmaa` ja
-  `kengät, matalat altrat`, ja seitsemän osaa, joiden nimessä pilkku on kahden asian välissä, esimerkiksi
-  `pumppu, suuttimet`. Ohjelma ei erota näitä toisistaan, joten vanhojen nimien muuntaminen on omistajan
-  päätös: hän tekee sen käsin tai pyytää avustajaa muuntamaan sovitut varusteet. Yhdeksällä varusteella
-  oli laji.
-- Nimistä, joissa laji on mukana ilman pilkkua, ohjelma ei erota lajia.
-- Avustajan valintoja, joita ei ole sovittu: laji valitaan samanlaisesta valikosta kuin ryhmä, laji
-  säilyy **Tallenna ja lisää seuraava** -toiminnossa ja saman ryhmän sisällä lajilliset varusteet ovat
-  ennen lajittomia.
+- Nimestä ei eroteta lajia. Omistajan määrittely 27.12.2026 oli, että nimi `tarp, Amok` tarkoittaa lajia
+  `tarp` ja nimeä `Amok`. Avustaja teki säännön ensin niin, että laji siirtyi kenttäänsä heti pilkkua
+  kirjoitettaessa; omistaja piti kirjoitetun tekstin muuttamista kesken kirjoittamisen törkeänä, ja jako
+  siirrettiin tallennukseen. Silloin se jakoi myös vanhan lajittoman varusteen, jonka nimessä oli pilkku,
+  esimerkiksi osan `pumppu, suuttimet`. Omistaja poisti koko säännön 28.12.2026, koska se oli liian
+  hankala käyttää. Sääntöä käytettäessä jakautuneita nimiä ei ole palautettu.
+- Nimistä, joissa laji on mukana, ohjelma ei erota lajia.
+- Avustajan valintoja, joita ei ole sovittu: laji valitaan samanlaisesta valikosta kuin ryhmä, ja saman
+  ryhmän sisällä lajilliset varusteet ovat ennen lajittomia.
+- Laji ei säily **Tallenna ja lisää seuraava** -toiminnossa. Avustaja teki sen ensin säilyväksi; omistajan
+  mukaan 27.12.2026 viimeksi käytetty laji on lähes aina väärä ja tyhjä on parempi.
 - Lajeja ei tallenneta erikseen, vaan valikko kootaan varusteiden lajeista. Lajia ei siksi voi nimetä
   uudelleen kaikilta varusteilta kerralla.
 - Listaa ei voi rajata lajin mukaan valikosta. Haku lajin nimellä löytää lajin varusteet.
@@ -871,7 +1009,8 @@ Ohjelmassa oli 26.–27.12.2026 abstrakti varuste: varuste, joka tarkoitti mitä
 varustetta, esimerkiksi `tarppi` tarkoitti "jokin tarppi". Omistaja päätti 27.12.2026 poistaa
 ominaisuuden. Valintaruutu, kursiivi listassa, yhteenvedon erillinen luku ja sarake `items.is_abstract`
 on poistettu, eikä retkilistaan tule abstrakteja rivejä. Sitä, miten "hyttysteltta tarvitsee jonkin
-tarpin" kuvataan, ei ole sovittu uudelleen. Suhde **Käytetään yhdessä** on edelleen käytössä.
+tarpin" kuvataan, ei ole sovittu uudelleen. Myös suhde **Käytetään yhdessä** poistettiin 27.12.2026;
+varusteiden välillä on vain osan ja kokonaisuuden suhde.
 
 ### Käyttöliittymän siirrossa tehdyt valinnat
 

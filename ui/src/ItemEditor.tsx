@@ -11,14 +11,13 @@ import {
   MessageBar,
   MessageBarBody,
   Select,
-  Tag,
-  TagGroup,
   Textarea,
   makeStyles,
   tokens,
   useId,
+  useRestoreFocusTarget,
 } from '@fluentui/react-components';
-import { DismissRegular, ImageAddRegular } from '@fluentui/react-icons';
+import { AddRegular, DeleteRegular, DismissRegular, ImageAddRegular } from '@fluentui/react-icons';
 import { type FormEvent, type KeyboardEvent, useEffect, useRef, useState } from 'react';
 import { backdropKeepingFocus } from './ConfirmDialog.tsx';
 import { ChoiceCombobox } from './ChoiceCombobox.tsx';
@@ -28,13 +27,10 @@ import {
   type Item,
   allKinds,
   allParts,
-  byText,
   chosenSpelling,
   distinct,
   groupChoices,
   inTreeOrder,
-  itemsOf,
-  kindAndName,
   pathOf,
   standardGroups,
 } from './model.ts';
@@ -69,7 +65,6 @@ const useStyles = makeStyles({
   },
   wide: { gridColumnStart: '1', gridColumnEnd: '-1' },
   group: { display: 'grid', rowGap: tokens.spacingVerticalS, minWidth: 0 },
-  tags: { flexWrap: 'wrap', rowGap: tokens.spacingVerticalXS },
   tiles: { display: 'flex', flexWrap: 'wrap', gap: tokens.spacingHorizontalM },
   tile: { position: 'relative', display: 'grid', rowGap: tokens.spacingVerticalXS, width: '9rem', margin: 0 },
   image: {
@@ -90,7 +85,12 @@ const useStyles = makeStyles({
   },
   hidden: { display: 'none' },
   addPhotos: { justifySelf: 'start' },
+  addPart: { justifySelf: 'start' },
   oneLine: { whiteSpace: 'nowrap' },
+  // The row of buttons is as wide as the form, so that the button for removing is apart from those that
+  // close the form, at the other end of the row.
+  actions: { justifySelf: 'stretch' },
+  remove: { marginRight: 'auto' },
   // A select is as wide as its longest option unless it is let to be narrower than that.
   shrinks: { minWidth: 0 },
 });
@@ -102,8 +102,6 @@ export interface EditorRequest {
   partOf: number | null;
   /** The group that a new item starts in. */
   group: string;
-  /** The kind that a new item starts as. */
-  kind: string;
   /** The name of the item that was saved just before this form was opened for the next one. */
   savedName: string | null;
 }
@@ -111,9 +109,14 @@ export interface EditorRequest {
 interface Props extends EditorRequest {
   inventory: Inventory;
   onClose(): void;
-  /** Called when the item and its photos are saved. addNext asks for an empty form for the next item. */
-  onSaved(saved: Item, addNext: boolean): void;
+  /** Called when the item on the form is to be removed. The form stays open while the removal is confirmed. */
+  onRemove(item: Item): void;
+  /** Called when the item and its photos are saved, with what the form is to do after that. */
+  onSaved(saved: Item, then: AfterSaving): void;
 }
+
+/** After saving, the form closes, opens empty for the next item, or opens for a new part of the saved item. */
+export type AfterSaving = 'close' | 'next' | 'part';
 
 const optionalNumber = (text: string) => (text === '' ? null : Number(text));
 
@@ -122,20 +125,23 @@ export function ItemEditor({
   item,
   partOf,
   group: startGroup,
-  kind: startKind,
   savedName,
   onClose,
+  onRemove,
   onSaved,
 }: Props) {
   const styles = useStyles();
+  // The focus returns to the button for removing when the question it opens is cancelled.
+  const restoreFocus = useRestoreFocusTarget();
   const isNew = item === null;
   const [fields, setFields] = useState({
     name: item?.name ?? '',
     group: item ? item.group : startGroup,
-    kind: item ? item.kind : startKind,
+    kind: item?.kind ?? '',
     attributes: item?.attributes ?? '',
     brand: item?.brand ?? '',
     weightGrams: String(item?.weightGrams ?? ''),
+    weightWithPartsGrams: String(item?.weightWithPartsGrams ?? ''),
     quantity: String(item?.quantity ?? 1),
     location: item?.location ?? '',
     purchased: item?.purchased ?? '',
@@ -143,9 +149,6 @@ export function ItemEditor({
     partOf: String(item ? (item.partOf ?? '') : (partOf ?? '')),
     notes: item?.notes ?? '',
   });
-  // A kind that came with the form from the item saved before it gives way to one written into the name.
-  const [kindIsCarried, setKindIsCarried] = useState(isNew && startKind !== '');
-  const [links, setLinks] = useState(item?.usedWith ?? []);
   const [photos, setPhotos] = useState<FormPhoto[]>(() =>
     (item?.photos ?? []).map(photo => ({
       key: `saved-${photo.id}`,
@@ -164,6 +167,8 @@ export function ItemEditor({
   const saved = useRef(item);
   const form = useRef<HTMLFormElement>(null);
   const saveAndNext = useRef<HTMLButtonElement>(null);
+  // Set for the one save that the button for adding a part asks for.
+  const partIsNext = useRef(false);
   const files = useRef<HTMLInputElement>(null);
   const nextPhotoKey = useRef(0);
 
@@ -185,19 +190,7 @@ export function ItemEditor({
     [],
   );
 
-  /**
-   * The owner writes "tarp, Amok" for the kind and the name. The kind moves to its own field when the comma
-   * is typed, where it is seen. A name that had a comma when the form opened is left as it is: in the names
-   * of old items a comma is often between two things, not after a kind.
-   */
-  function changeName(_: unknown, data: { value: string }) {
-    const name = data.value.trimStart();
-    const commaIsNew = name.includes(',') && !fields.name.includes(',');
-    const written = commaIsNew && (fields.kind.trim() === '' || kindIsCarried) ? kindAndName(name) : null;
-    if (written) setKindIsCarried(false);
-    setFields(current => ({ ...current, ...(written ?? { name }) }));
-  }
-
+  // What is typed into a field stays as it is typed. Nothing is moved or tidied before the form is saved.
   const set = (field: keyof typeof fields) => (_: unknown, data: { value: string }) =>
     setFields(current => ({ ...current, [field]: data.value }));
 
@@ -207,9 +200,6 @@ export function ItemEditor({
   const ownTree = new Set(item ? [item, ...allParts(inventory, item)].map(other => other.id) : []);
   const ordered = inTreeOrder(inventory);
   const wholeChoices = ordered.filter(other => !ownTree.has(other.id));
-  const linkChoices = ordered.filter(other => other.id !== item?.id && !links.includes(other.id));
-  // Shown in alphabetical order, whatever order they were added in.
-  const linked = itemsOf(inventory, links).sort(byText(other => pathOf(inventory, other)));
 
   const locations = distinct(inventory.items.map(other => other.location).filter(Boolean));
   // A suggestion replaces the whole field, so the suggestions are the whole texts in use.
@@ -251,7 +241,11 @@ export function ItemEditor({
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (saving) return;
-    const addNext = isNew && (event.nativeEvent as SubmitEvent).submitter === saveAndNext.current;
+    const then: AfterSaving = partIsNext.current
+      ? 'part'
+      : isNew && (event.nativeEvent as SubmitEvent).submitter === saveAndNext.current
+        ? 'next'
+        : 'close';
     const content: ItemFields = {
       name: fields.name,
       group: chosenSpelling(groups, fields.group),
@@ -259,13 +253,13 @@ export function ItemEditor({
       attributes: fields.attributes,
       brand: fields.brand,
       weightGrams: optionalNumber(fields.weightGrams),
+      weightWithPartsGrams: optionalNumber(fields.weightWithPartsGrams),
       quantity: Number(fields.quantity),
       location: fields.location,
       purchased: fields.purchased || null,
       price: optionalNumber(fields.price),
       notes: fields.notes,
       partOf: optionalNumber(fields.partOf),
-      usedWith: links,
     };
 
     setSaving(true);
@@ -297,7 +291,14 @@ export function ItemEditor({
       setSaving(false);
       return;
     }
-    onSaved(saved.current, addNext);
+    onSaved(saved.current, then);
+  }
+
+  /** An item has to be stored before it can have parts, so the form is saved first, as from its other buttons. */
+  function saveAndAddPart() {
+    partIsNext.current = true;
+    form.current?.requestSubmit();
+    partIsNext.current = false;
   }
 
   function saveAndNextOnCtrlEnter(event: KeyboardEvent<HTMLFormElement>) {
@@ -328,13 +329,8 @@ export function ItemEditor({
             <DialogTitle>{title}</DialogTitle>
             <DialogContent>
               <div className={styles.fields}>
-                <Field
-                  label="Nimi"
-                  required
-                  className={styles.wide}
-                  hint="Lajin voi kirjoittaa nimen eteen pilkulla erotettuna: tarp, Amok. Se siirtyy kenttään Laji."
-                >
-                  <Input name="name" required autoComplete="off" value={fields.name} onChange={changeName} />
+                <Field label="Nimi" required className={styles.wide}>
+                  <Input name="name" required autoComplete="off" value={fields.name} onChange={set('name')} />
                 </Field>
                 <Field label="Ryhmä" hint="Valitse valikosta tai kirjoita uusi. Lista on ryhmän mukaisessa järjestyksessä.">
                   <ChoiceCombobox
@@ -355,14 +351,30 @@ export function ItemEditor({
                     placeholder="valitse tai kirjoita"
                     choices={kinds}
                     value={fields.kind}
-                    onValueChange={kind => {
-                      setKindIsCarried(false);
-                      setFields(current => ({ ...current, kind }));
-                    }}
+                    onValueChange={kind => setFields(current => ({ ...current, kind }))}
                     onEnter={saveOnEnter}
                     addLabel={typed => `Lisää uusi laji ”${typed}”`}
                     menuLabel="Avaa lajien valikko"
                   />
+                </Field>
+                <Field label="Merkki / malli">
+                  <Input name="brand" autoComplete="off" value={fields.brand} onChange={set('brand')} />
+                </Field>
+                <Field label="Kuuluu varusteeseen">
+                  <Select
+                    name="partOf"
+                    className={styles.shrinks}
+                    select={{ className: styles.shrinks }}
+                    value={fields.partOf}
+                    onChange={set('partOf')}
+                  >
+                    <option value="">(ei kuulu mihinkään)</option>
+                    {wholeChoices.map(other => (
+                      <option key={other.id} value={other.id}>
+                        {pathOf(inventory, other)}
+                      </option>
+                    ))}
+                  </Select>
                 </Field>
                 <Field
                   label="Ominaisuudet"
@@ -378,14 +390,21 @@ export function ItemEditor({
                     onChange={set('attributes')}
                   />
                 </Field>
-                <Field label="Merkki / malli" className={styles.wide}>
-                  <Input name="brand" autoComplete="off" value={fields.brand} onChange={set('brand')} />
-                </Field>
                 <Field label="Paino, g/kpl">
                   <Input name="weightGrams" type="number" min={0} step={1} value={fields.weightGrams} onChange={set('weightGrams')} />
                 </Field>
                 <Field label="Määrä, kpl" required>
                   <Input name="quantity" type="number" min={0} step={1} required value={fields.quantity} onChange={set('quantity')} />
+                </Field>
+                <Field label="Paino osineen, g" hint="Punnittu paino osineen. Korvaa osista lasketun painon.">
+                  <Input
+                    name="weightWithPartsGrams"
+                    type="number"
+                    min={0}
+                    step={1}
+                    value={fields.weightWithPartsGrams}
+                    onChange={set('weightWithPartsGrams')}
+                  />
                 </Field>
                 <Field label="Säilytyspaikka">
                   <Input name="location" list={locationList} autoComplete="off" value={fields.location} onChange={set('location')} />
@@ -396,60 +415,11 @@ export function ItemEditor({
                 <Field label="Hinta, €/kpl">
                   <Input name="price" type="number" min={0} step={0.01} value={fields.price} onChange={set('price')} />
                 </Field>
-                <Field label="Osa varusteesta">
-                  <Select
-                    name="partOf"
-                    className={styles.shrinks}
-                    select={{ className: styles.shrinks }}
-                    value={fields.partOf}
-                    onChange={set('partOf')}
-                  >
-                    <option value="">(ei minkään osa)</option>
-                    {wholeChoices.map(other => (
-                      <option key={other.id} value={other.id}>
-                        {pathOf(inventory, other)}
-                      </option>
-                    ))}
-                  </Select>
-                </Field>
 
-                <Field label="Käytetään yhdessä" className={styles.wide}>
-                  {control => (
-                    <div className={styles.group}>
-                      {links.length > 0 && (
-                        <TagGroup
-                          className={styles.tags}
-                          aria-labelledby={control['aria-labelledby']}
-                          onDismiss={(_, data) => setLinks(current => current.filter(id => String(id) !== data.value))}
-                        >
-                          {linked.map(other => (
-                            <Tag
-                              key={other.id}
-                              value={String(other.id)}
-                              dismissible
-                              dismissIcon={{ 'aria-label': `Poista ${other.name}` }}
-                            >
-                              {pathOf(inventory, other)}
-                            </Tag>
-                          ))}
-                        </TagGroup>
-                      )}
-                      <Select
-                        {...control}
-                        value=""
-                        onChange={(_, data) => {
-                          if (data.value) setLinks(current => [...current, Number(data.value)]);
-                        }}
-                      >
-                        <option value="">Lisää varuste…</option>
-                        {linkChoices.map(other => (
-                          <option key={other.id} value={other.id}>
-                            {pathOf(inventory, other)}
-                          </option>
-                        ))}
-                      </Select>
-                    </div>
-                  )}
+                <Field className={styles.wide} hint="Tallentaa tämän varusteen ja avaa lomakkeen sen uudelle osalle.">
+                  <Button className={styles.addPart} icon={<AddRegular />} disabledFocusable={saving} onClick={saveAndAddPart}>
+                    Lisää osa varusteeseen
+                  </Button>
                 </Field>
 
                 <Field label="Kuvat" className={styles.wide}>
@@ -535,7 +505,12 @@ export function ItemEditor({
                 ))}
               </datalist>
             </DialogContent>
-            <DialogActions fluid>
+            <DialogActions fluid className={item ? styles.actions : undefined}>
+              {item && (
+                <Button className={styles.remove} icon={<DeleteRegular />} onClick={() => onRemove(item)} {...restoreFocus}>
+                  Poista
+                </Button>
+              )}
               <Button onClick={onClose}>Peruuta</Button>
               {/* A plain disabled button would drop the focus, and the focus could then not return to the list. */}
               <Button type="submit" appearance="primary" disabledFocusable={saving}>

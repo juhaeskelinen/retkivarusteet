@@ -1,6 +1,5 @@
 import {
   Button,
-  Caption1,
   Link,
   Table,
   TableBody,
@@ -21,21 +20,18 @@ import {
   AddRegular,
   ChevronDownRegular,
   ChevronRightRegular,
-  DeleteRegular,
-  EditRegular,
   ImageRegular,
 } from '@fluentui/react-icons';
-import { type MouseEvent, useMemo, useState } from 'react';
+import { type MouseEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { type ColumnWidths, readColumnWidths, saveColumnWidths } from './columnWidths.ts';
-import { day, euros, grams, integers } from './format.ts';
+import { grams, integers } from './format.ts';
 import {
   type Inventory,
   type Item,
   type ListRow,
   type Sort,
   type SortKey,
-  byText,
-  itemsOf,
+  ownGrams,
   partsOf,
   totalGrams,
 } from './model.ts';
@@ -51,49 +47,64 @@ interface Column {
 
 const optional = <T,>(value: T | null, format: (value: T) => string) => (value === null ? '' : format(value));
 
+// The day an item was bought and its price are on the form only: the owner does not need them in the list.
 const columns: Column[] = [
   { key: 'group', label: 'Ryhmä', width: 150, text: (_, item) => item.group },
   { key: 'kind', label: 'Laji', width: 100, text: (_, item) => item.kind },
   // The parts of a whole are under it in this column, which is not the first one: the list is read by group.
   { key: 'name', label: 'Nimi', width: 220, text: (_, item) => item.name },
-  { key: 'attributes', label: 'Ominaisuudet', width: 110, text: (_, item) => item.attributes },
   { key: 'brand', label: 'Merkki / malli', width: 120, text: (_, item) => item.brand },
+  { key: 'attributes', label: 'Ominaisuudet', width: 110, text: (_, item) => item.attributes },
+  // One column for the weight and the number of pieces: the weight of all the pieces, and after it the
+  // number of them when it is not one.
   {
-    key: 'weightGrams',
-    label: 'Paino/kpl',
-    width: 80,
-    numeric: true,
-    text: (_, item) => optional(item.weightGrams, grams.format),
-  },
-  { key: 'quantity', label: 'Määrä', width: 60, numeric: true, text: (_, item) => integers.format(item.quantity) },
-  {
-    key: 'totalGrams',
-    label: 'Paino yht.',
-    width: 85,
+    key: 'weight',
+    label: 'Paino',
+    width: 115,
     numeric: true,
     text: (inventory, item) => optional(totalGrams(inventory, item), grams.format),
   },
   { key: 'location', label: 'Säilytyspaikka', width: 120, text: (_, item) => item.location },
-  { key: 'purchased', label: 'Hankittu', width: 90, text: (_, item) => optional(item.purchased, day) },
-  { key: 'price', label: 'Hinta/kpl', width: 80, numeric: true, text: (_, item) => optional(item.price, euros.format) },
   { key: 'notes', label: 'Huomautukset', width: 180, text: (_, item) => item.notes },
 ];
 
+/** The number of pieces as it is after the weight, or '' for a single piece. */
+const piecesText = (item: Item) => (item.quantity === 1 ? '' : ` / ${integers.format(item.quantity)}`);
+
+/** What the weight of a row consists of, where the row alone does not tell it. */
+function weightNote(inventory: Inventory, item: Item): string | undefined {
+  const notes: string[] = [];
+  if (item.weightWithPartsGrams !== null) {
+    const own = ownGrams(item);
+    notes.push(`Punnittu paino osineen${own === null ? '' : `, ilman osia ${grams.format(own)}`}`);
+  } else if (partsOf(inventory, item).length > 0 && totalGrams(inventory, item) !== null) {
+    notes.push('Paino osineen');
+  }
+  if (item.quantity !== 1 && item.weightGrams !== null) notes.push(`${grams.format(item.weightGrams)}/kpl`);
+  return notes.join(', ') || undefined;
+}
+
 const narrowestColumn = 50;
-// The buttons at the end of a row have a column of their own, which cannot be resized.
-const actionsColumn = 'actions';
-const actionsWidth = 100;
-const tableColumns = [...columns.map(column => column.key), actionsColumn].map(columnId =>
-  createTableColumn<ListRow>({ columnId }),
-);
+const tableColumns = columns.map(column => createTableColumn<ListRow>({ columnId: column.key }));
 
 const useStyles = makeStyles({
-  scroller: { overflowX: 'auto' },
+  // The list scrolls in both directions inside its own area, and the column headings stay at its top.
+  scroller: { flexGrow: 1, minHeight: 0, overflow: 'auto' },
+  headings: { position: 'sticky', top: 0, zIndex: 1, backgroundColor: tokens.colorNeutralBackground1 },
   // The whole row opens the item.
   row: { cursor: 'pointer' },
+  // A row that does not match the search itself: it is in the list with its whole, and gives way to the matches.
+  aside: {
+    color: tokens.colorNeutralForeground3,
+    ':hover': { color: tokens.colorNeutralForeground3 },
+    ':active': { color: tokens.colorNeutralForeground3 },
+  },
   numeric: { justifyContent: 'flex-end', textAlign: 'right', whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' },
   numericHeading: { justifyContent: 'flex-end' },
   withParts: { fontWeight: tokens.fontWeightSemibold },
+  // The number of pieces has a place of its own after the weight, so that the weights stay in line whether
+  // or not a row has one. The space before the slash is part of the text.
+  pieces: { flexShrink: 0, minWidth: '2.5em', textAlign: 'left', whiteSpace: 'pre' },
   // A column can be dragged narrower than its content, which then wraps or is cut at the edge of the column.
   // The height and the padding together make the rows as high as Fluent's small rows.
   cell: {
@@ -104,10 +115,13 @@ const useStyles = makeStyles({
     overflowWrap: 'anywhere',
   },
   heading: { whiteSpace: 'nowrap' },
-  name: { display: 'flex', alignItems: 'flex-start', columnGap: tokens.spacingHorizontalXS, minWidth: 0 },
+  name: { display: 'flex', flexGrow: 1, alignItems: 'flex-start', columnGap: tokens.spacingHorizontalXS, minWidth: 0 },
   // Keeps the names in line whether or not the row has parts to open.
   noToggle: { flexShrink: 0, width: '24px' },
-  nameText: { minWidth: 0, paddingTop: tokens.spacingVerticalXXS },
+  // The name takes the room there is, which puts the button for adding a part at the end of the column.
+  nameText: { flexGrow: 1, minWidth: 0, paddingTop: tokens.spacingVerticalXXS },
+  // Lighter than the texts of the row: there is one on every row, and the names are what is read.
+  addPart: { flexShrink: 0, color: tokens.colorNeutralForeground3 },
   photoCount: {
     display: 'inline-flex',
     alignItems: 'center',
@@ -118,15 +132,16 @@ const useStyles = makeStyles({
     whiteSpace: 'nowrap',
     verticalAlign: 'middle',
   },
-  links: { color: tokens.colorNeutralForeground3 },
   // The name opens the item like a link but looks like the other texts of the row.
   nameLink: {
+    // When the list is moved to an item, the row is not left at the very edge of the window.
+    scrollMarginTop: '4rem',
+    scrollMarginBottom: '4rem',
     color: tokens.colorNeutralForeground1,
     ':hover': { color: tokens.colorNeutralForeground1 },
     ':active': { color: tokens.colorNeutralForeground1 },
   },
-  actions: { justifyContent: 'flex-end', whiteSpace: 'nowrap' },
-  reset: { marginTop: tokens.spacingVerticalS },
+  reset: { flexShrink: 0, alignSelf: 'flex-start', marginTop: tokens.spacingVerticalS },
 });
 
 interface Props {
@@ -138,10 +153,13 @@ interface Props {
   onToggle(whole: Item): void;
   onEdit(item: Item): void;
   onAddPart(whole: Item): void;
-  onRemove(item: Item): void;
+  /** The item that was last on the form, or null. Its row is marked. */
+  marked: number | null;
+  /** How many times the form has closed. Each time, the list is moved to the marked item. */
+  closings: number;
 }
 
-export function GearTable({ inventory, rows, sort, onSort, onToggle, onEdit, onAddPart, onRemove }: Props) {
+export function GearTable({ inventory, rows, sort, onSort, onToggle, onEdit, onAddPart, marked, closings }: Props) {
   const styles = useStyles();
   // The focus returns to the button that opened a dialog when the dialog closes.
   const restoreFocus = useRestoreFocusTarget();
@@ -156,9 +174,7 @@ export function GearTable({ inventory, rows, sort, onSort, onToggle, onEdit, onA
     });
   }
   const sizingOptions = useMemo(() => {
-    const options: TableColumnSizingOptions = {
-      [actionsColumn]: { minWidth: actionsWidth, idealWidth: actionsWidth },
-    };
+    const options: TableColumnSizingOptions = {};
     for (const column of columns) {
       options[column.key] = { minWidth: narrowestColumn, idealWidth: widths[column.key] ?? column.width };
     }
@@ -173,6 +189,18 @@ export function GearTable({ inventory, rows, sort, onSort, onToggle, onEdit, onA
     }),
   ]);
 
+  // When the form closes, the item that was on it is brought into view and its name gets the focus, so that
+  // the place in the list is not lost. The item may have moved in the order, or be a new one.
+  const scroller = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (closings === 0 || marked === null) return;
+    const name = scroller.current?.querySelector<HTMLElement>(`[data-item="${marked}"] [data-name]`);
+    name?.focus({ preventScroll: true });
+    name?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    // Only a closing of the form moves the list: the marked item changes also when the form opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [closings]);
+
   /**
    * A click anywhere on a row opens the item. A button or the link of the row does what it is for, and a
    * click that ends the selecting of text with the mouse is not a click on the row.
@@ -184,9 +212,9 @@ export function GearTable({ inventory, rows, sort, onSort, onToggle, onEdit, onA
 
   return (
     <>
-      <div className={styles.scroller}>
+      <div className={styles.scroller} ref={scroller}>
         <Table noNativeElements sortable size="small" aria-label="Varusteet" ref={tableRef} {...sizing.getTableProps()}>
-          <TableHeader>
+          <TableHeader className={styles.headings}>
             <TableRow>
               {columns.map(column => (
                 <TableHeaderCell
@@ -200,16 +228,18 @@ export function GearTable({ inventory, rows, sort, onSort, onToggle, onEdit, onA
                   {column.label}
                 </TableHeaderCell>
               ))}
-              <TableHeaderCell
-                sortable={false}
-                aria-label="Toiminnot"
-                style={sizing.getTableHeaderCellProps(actionsColumn).style}
-              />
             </TableRow>
           </TableHeader>
           <TableBody>
-            {rows.map(({ item, depth, fold }) => (
-              <TableRow key={item.id} className={styles.row} onClick={event => openOnClick(event, item)}>
+            {rows.map(({ item, depth, fold, match }) => (
+              <TableRow
+                key={item.id}
+                className={mergeClasses(styles.row, !match && styles.aside)}
+                data-match={match}
+                data-item={item.id}
+                appearance={item.id === marked ? 'neutral' : 'none'}
+                onClick={event => openOnClick(event, item)}
+              >
                 {columns.map(column => {
                   const text = column.text(inventory, item);
                   if (column.key === 'name') {
@@ -225,7 +255,7 @@ export function GearTable({ inventory, rows, sort, onSort, onToggle, onEdit, onA
                               aria-label={`${fold === 'closed' ? 'Avaa' : 'Sulje'} osat: ${item.name}`}
                               title={
                                 fold === 'forced'
-                                  ? 'Auki, koska osa vastaa hakua tai rajausta'
+                                  ? 'Auki, koska jokin osa vastaa hakua tai rajausta'
                                   : fold === 'closed'
                                     ? 'Avaa osat'
                                     : 'Sulje osat'
@@ -240,7 +270,8 @@ export function GearTable({ inventory, rows, sort, onSort, onToggle, onEdit, onA
                             <Link
                               as="button"
                               appearance="subtle"
-                              className={styles.nameLink}
+                              className={mergeClasses(styles.nameLink, !match && styles.aside)}
+                              data-name=""
                               title="Muokkaa"
                               onClick={() => onEdit(item)}
                               {...restoreFocus}
@@ -253,61 +284,48 @@ export function GearTable({ inventory, rows, sort, onSort, onToggle, onEdit, onA
                                 {item.photos.length}
                               </span>
                             )}
-                            {item.usedWith.length > 0 && (
-                              <Caption1 block className={styles.links}>
-                                Käytetään yhdessä:{' '}
-                                {itemsOf(inventory, item.usedWith)
-                                  .sort(byText(other => other.name))
-                                  .map(other => other.name)
-                                  .join(', ')}
-                              </Caption1>
-                            )}
                           </div>
+                          {/* The one thing done to an item straight from the list. The rest is on its form. */}
+                          <Button
+                            className={styles.addPart}
+                            appearance="subtle"
+                            size="small"
+                            icon={<AddRegular />}
+                            title="Lisää osa"
+                            aria-label={`Lisää osa: ${item.name}`}
+                            onClick={() => onAddPart(item)}
+                            {...restoreFocus}
+                          />
                         </div>
                       </TableCell>
                     );
                   }
-                  const withParts = column.key === 'totalGrams' && text !== '' && partsOf(inventory, item).length > 0;
+                  if (column.key === 'weight') {
+                    // In bold when the weight is not that of the item alone.
+                    const withParts =
+                      text !== '' && (item.weightWithPartsGrams !== null || partsOf(inventory, item).length > 0);
+                    return (
+                      <TableCell
+                        key={column.key}
+                        {...sizing.getTableCellProps(column.key)}
+                        className={mergeClasses(styles.cell, styles.numeric)}
+                        title={weightNote(inventory, item)}
+                      >
+                        <span className={withParts ? styles.withParts : undefined}>{text}</span>
+                        <span className={styles.pieces}>{piecesText(item)}</span>
+                      </TableCell>
+                    );
+                  }
                   return (
                     <TableCell
                       key={column.key}
                       {...sizing.getTableCellProps(column.key)}
-                      className={mergeClasses(styles.cell, column.numeric && styles.numeric, withParts && styles.withParts)}
-                      title={withParts ? 'Paino osineen' : undefined}
+                      className={mergeClasses(styles.cell, column.numeric && styles.numeric)}
                     >
                       {text}
                     </TableCell>
                   );
                 })}
-                <TableCell {...sizing.getTableCellProps(actionsColumn)} className={mergeClasses(styles.cell, styles.actions)}>
-                  <Button
-                    appearance="subtle"
-                    size="small"
-                    icon={<AddRegular />}
-                    title="Lisää osa"
-                    aria-label={`Lisää osa: ${item.name}`}
-                    onClick={() => onAddPart(item)}
-                    {...restoreFocus}
-                  />
-                  <Button
-                    appearance="subtle"
-                    size="small"
-                    icon={<EditRegular />}
-                    title="Muokkaa"
-                    aria-label={`Muokkaa: ${item.name}`}
-                    onClick={() => onEdit(item)}
-                    {...restoreFocus}
-                  />
-                  <Button
-                    appearance="subtle"
-                    size="small"
-                    icon={<DeleteRegular />}
-                    title="Poista"
-                    aria-label={`Poista: ${item.name}`}
-                    onClick={() => onRemove(item)}
-                    {...restoreFocus}
-                  />
-                </TableCell>
               </TableRow>
             ))}
           </TableBody>

@@ -41,7 +41,7 @@ function editDirectly(sql) {
   }
 }
 
-const relations = store => store.list().map(item => [item.id, item.name, item.partOf, item.usedWith]);
+const wholes = store => store.list().map(item => [item.id, item.name, item.partOf]);
 
 test('added items survive closing and reopening the database', () => {
   const store = open();
@@ -52,6 +52,7 @@ test('added items survive closing and reopening the database', () => {
     attributes: ' puettava,Kulutustavara ',
     brand: 'Hilleberg Akto',
     weightGrams: 1700,
+    weightWithPartsGrams: 2100,
     location: 'Häkkivarasto',
     purchased: '2021-05-14',
     price: 599.9,
@@ -70,6 +71,7 @@ test('added items survive closing and reopening the database', () => {
       attributes: 'Kulutustavara, puettava',
       brand: 'Hilleberg Akto',
       weightGrams: 1700,
+      weightWithPartsGrams: 2100,
       quantity: 1,
       location: 'Häkkivarasto',
       purchased: '2021-05-14',
@@ -77,7 +79,6 @@ test('added items survive closing and reopening the database', () => {
       notes: 'Kiilat pussissa',
       partOf: null,
       photos: [],
-      usedWith: [],
     },
     {
       id: 2,
@@ -87,6 +88,7 @@ test('added items survive closing and reopening the database', () => {
       attributes: '',
       brand: '',
       weightGrams: null,
+      weightWithPartsGrams: null,
       quantity: 2,
       location: '',
       purchased: null,
@@ -94,7 +96,6 @@ test('added items survive closing and reopening the database', () => {
       notes: '',
       partOf: null,
       photos: [],
-      usedWith: [],
     },
   ]);
 });
@@ -131,6 +132,7 @@ test('invalid items are rejected and nothing is stored', () => {
     { name: '   ' },
     { name: 'Teltta', weightGrams: -1 },
     { name: 'Teltta', weightGrams: 1.5 },
+    { name: 'Teltta', weightWithPartsGrams: -1 },
     { name: 'Teltta', quantity: -1 },
     { name: 'Teltta', price: -5 },
     { name: 'Teltta', price: '12' },
@@ -138,8 +140,6 @@ test('invalid items are rejected and nothing is stored', () => {
     { name: 'Teltta', purchased: '2021-02-30' },
     { name: 'Teltta', notes: 5 },
     { name: 'Teltta', partOf: 'Kamina' },
-    { name: 'Teltta', usedWith: 2 },
-    { name: 'Teltta', usedWith: [0] },
     { name: 'Teltta', attributes: ['puettava'] },
     { name: 'Teltta', attributes: 5 },
     { name: 'Teltta', kind: ['teltta'] },
@@ -163,9 +163,10 @@ test('the attributes of an item are one text, stored with its values in alphabet
   assert.equal(stores.at(-1).update(1, { name: 'Jääraudat', attributes: 'syksy 10, syksy 9' }).attributes, 'syksy 9, syksy 10');
   assert.equal(stores.at(-1).update(1, { name: 'Jääraudat' }).attributes, '');
   // What the program no longer has is ignored when it is sent.
-  assert.deepEqual(Object.keys(stores.at(-1).update(1, { name: 'Jääraudat', season: 'talvi', isAbstract: true })).sort(), [
+  const sent = { name: 'Jääraudat', season: 'talvi', isAbstract: true, usedWith: [1] };
+  assert.deepEqual(Object.keys(stores.at(-1).update(1, sent)).sort(), [
     'attributes', 'brand', 'group', 'id', 'kind', 'location', 'name', 'notes', 'partOf', 'photos', 'price', 'purchased', 'quantity',
-    'usedWith', 'weightGrams',
+    'weightGrams', 'weightWithPartsGrams',
   ]);
   assert.throws(() => editDirectly("INSERT INTO items (name, attributes) VALUES ('Kiila', ' kesä')"), /constraint/i);
 });
@@ -267,11 +268,11 @@ test('a version 1 database is upgraded, keeping a copy of it as it was', () => {
   const store = open();
 
   assert.equal(store.upgradedFrom, 1);
-  assert.deepEqual(store.list().map(item => [item.id, item.name, item.attributes, item.brand, item.weightGrams, item.partOf, item.usedWith]), [
-    [1, 'Jääraudat', 'talvi, vakiovaruste', 'Petzl', 800, null, [4]],
-    [2, 'Teltta', 'yöpyminen', '', null, null, []],
-    [3, 'Kiila', '', '', 15, 2, []],
-    [4, 'Naskalit', '"jää", talvi', '', null, null, [1]],
+  assert.deepEqual(store.list().map(item => [item.id, item.name, item.attributes, item.brand, item.weightGrams, item.partOf]), [
+    [1, 'Jääraudat', 'talvi, vakiovaruste', 'Petzl', 800, null],
+    [2, 'Teltta', 'yöpyminen', '', null, null],
+    [3, 'Kiila', '', '', 15, 2],
+    [4, 'Naskalit', '"jää", talvi', '', null, null],
   ]);
 
   const before = new DatabaseSync(`${file}.v1.bak`, { readOnly: true });
@@ -362,10 +363,10 @@ test('a version 4 database is upgraded: its items have no group, and an abstract
 
   assert.equal(store.upgradedFrom, 4);
   assert.deepEqual(
-    store.list().map(item => [item.id, item.name, item.group, item.attributes, item.usedWith]),
+    store.list().map(item => [item.id, item.name, item.group, item.attributes]),
     [
-      [1, 'Hyttysteltta', '', 'kesä, yöpyminen', [2]],
-      [2, 'tarppi', '', '', [1]],
+      [1, 'Hyttysteltta', '', 'kesä, yöpyminen'],
+      [2, 'tarppi', '', ''],
     ],
   );
   assert.equal(existsSync(`${file}.v4.bak`), true);
@@ -395,11 +396,11 @@ test('a version 5 database is upgraded: the categories of an item become its att
   const store = open();
 
   assert.equal(store.upgradedFrom, 5);
-  assert.deepEqual(store.list().map(item => [item.id, item.name, item.group, item.attributes, item.partOf, item.usedWith]), [
-    [1, 'Naskalit', 'vakiovaruste', 'talvi', null, [4]],
-    [2, 'Teltta', 'yöpyminen', 'kesä, talvi', null, []],
-    [3, 'Kiila', '', 'kesä', 2, []],
-    [4, 'Kartta', '', '', null, [1]],
+  assert.deepEqual(store.list().map(item => [item.id, item.name, item.group, item.attributes, item.partOf]), [
+    [1, 'Naskalit', 'vakiovaruste', 'talvi', null],
+    [2, 'Teltta', 'yöpyminen', 'kesä, talvi', null],
+    [3, 'Kiila', '', 'kesä', 2],
+    [4, 'Kartta', '', '', null],
   ]);
   assert.equal(existsSync(`${file}.v5.bak`), true);
   assert.throws(() => editDirectly('SELECT * FROM item_categories'), /no such table/);
@@ -452,13 +453,13 @@ test('a version 7 database is upgraded: the season and the abstract mark go, and
 
   assert.equal(store.upgradedFrom, 7);
   assert.deepEqual(
-    store.list().map(item => [item.id, item.name, item.group, item.attributes, item.weightGrams, item.partOf, item.usedWith, item.photos.length]),
+    store.list().map(item => [item.id, item.name, item.group, item.attributes, item.weightGrams, item.partOf, item.photos.length]),
     [
-      [1, 'Sadetakki', 'vaatteet', 'kesä, puettava', 300, null, [], 1],
-      [2, 'Naskalit', '', 'talvi', null, null, [4], 0],
-      [3, 'Hyttysvoide', '', 'kulutustavara, kesä', null, null, [], 0],
-      [4, 'tarppi', '', '', 450, null, [2], 0],
-      [5, 'Huppu', '', '', null, 1, [], 0],
+      [1, 'Sadetakki', 'vaatteet', 'kesä, puettava', 300, null, 1],
+      [2, 'Naskalit', '', 'talvi', null, null, 0],
+      [3, 'Hyttysvoide', '', 'kulutustavara, kesä', null, null, 0],
+      [4, 'tarppi', '', '', 450, null, 0],
+      [5, 'Huppu', '', '', null, 1, 0],
     ],
   );
   assert.equal('season' in store.list()[0] || 'isAbstract' in store.list()[0], false);
@@ -488,9 +489,9 @@ test('a version 8 database is upgraded: its items have no kind, and everything e
   const store = open();
 
   assert.equal(store.upgradedFrom, 8);
-  assert.deepEqual(store.list().map(item => [item.id, item.name, item.group, item.kind, item.attributes, item.partOf, item.usedWith]), [
-    [1, 'matalat altrat', 'kengät', '', 'kesä', null, [2]],
-    [2, 'pohjalliset', '', '', '', 1, [1]],
+  assert.deepEqual(store.list().map(item => [item.id, item.name, item.group, item.kind, item.attributes, item.partOf]), [
+    [1, 'matalat altrat', 'kengät', '', 'kesä', null],
+    [2, 'pohjalliset', '', '', '', 1],
   ]);
   assert.equal(existsSync(`${file}.v8.bak`), true);
   // The kind is one text, kept as it is typed apart from the spaces around it.
@@ -499,63 +500,104 @@ test('a version 8 database is upgraded: its items have no kind, and everything e
   assert.throws(() => editDirectly("INSERT INTO items (name, kind) VALUES ('Saapas', ' kenkä')"), /constraint/i);
 });
 
-test('parts point to their whole and a link shows on both items', () => {
+// The structure of version 9: version 8 with the column that the upgrade above adds.
+const versionNineSchema = `${versionEightSchema.replace('PRAGMA user_version = 8;', '')}
+  ALTER TABLE items ADD COLUMN kind TEXT NOT NULL DEFAULT '' CHECK (kind = trim(kind));
+  PRAGMA user_version = 9;
+`;
+
+test('a version 9 database is upgraded: the links between items go, and everything else is kept', () => {
+  mkdirSync(path.dirname(file), { recursive: true });
+  editDirectly(`${versionNineSchema}
+    INSERT INTO items (id, name, group_name, kind, attributes, part_of) VALUES
+      (1, 'kotateltta', 'majoitus', 'teltta', 'talvi', NULL), (2, 'salko', '', '', '', 1), (3, 'kamina', 'majoitus', '', '', NULL);
+    INSERT INTO links (item_id, other_id) VALUES (1, 3);
+    INSERT INTO photos (item_id, caption, media_type, content) VALUES (3, 'Tuotekuva', 'image/png', x'89504e47');
+  `);
+
+  const store = open();
+
+  assert.equal(store.upgradedFrom, 9);
+  assert.deepEqual(store.list().map(item => [item.id, item.name, item.group, item.kind, item.attributes, item.partOf, item.photos.length]), [
+    [1, 'kotateltta', 'majoitus', 'teltta', 'talvi', null, 0],
+    [2, 'salko', '', '', '', 1, 0],
+    [3, 'kamina', 'majoitus', '', '', null, 1],
+  ]);
+  assert.equal('usedWith' in store.list()[0], false);
+  assert.equal(existsSync(`${file}.v9.bak`), true);
+  assert.throws(() => editDirectly('SELECT * FROM links'), /no such table/);
+  // The stove is made a part of the tent, which is what there is in place of the link.
+  assert.equal(store.update(3, { name: 'kamina', partOf: 1 }).partOf, 1);
+});
+
+// The structure of version 10: version 9 without the table that the upgrade above drops.
+const versionTenSchema = `${versionNineSchema.replace('PRAGMA user_version = 9;', '')}
+  DROP TABLE links;
+  PRAGMA user_version = 10;
+`;
+
+test('a version 10 database is upgraded: no item has been weighed with its parts, and everything else is kept', () => {
+  mkdirSync(path.dirname(file), { recursive: true });
+  editDirectly(`${versionTenSchema}
+    INSERT INTO items (id, name, kind, weight_grams, quantity, part_of) VALUES
+      (1, 'vakiovarustepussi', 'kokoelma', 60, 1, NULL), (2, 'naskalit', '', 85, 2, 1), (3, 'käsivoide', '', NULL, 1, 1);
+  `);
+
+  const store = open();
+  const weights = () => store.list().map(item => [item.id, item.name, item.weightGrams, item.weightWithPartsGrams, item.quantity, item.partOf]);
+
+  assert.equal(store.upgradedFrom, 10);
+  assert.deepEqual(weights(), [
+    [1, 'vakiovarustepussi', 60, null, 1, null],
+    [2, 'naskalit', 85, null, 2, 1],
+    [3, 'käsivoide', null, null, 1, 1],
+  ]);
+  assert.equal(existsSync(`${file}.v10.bak`), true);
+  // The bag is weighed full. Its own weight and those of its parts stay as they are.
+  assert.equal(store.update(1, { name: 'vakiovarustepussi', weightGrams: 60, weightWithPartsGrams: 800 }).weightWithPartsGrams, 800);
+  assert.deepEqual(weights().map(row => row.slice(2, 4)), [[60, 800], [85, null], [null, null]]);
+  assert.throws(() => editDirectly('UPDATE items SET weight_with_parts_grams = -1 WHERE id = 1'), /constraint/i);
+});
+
+test('parts point to their whole', () => {
   const store = open();
   store.add({ name: 'Kaminateltta' });
   store.add({ name: 'Ulkoteltta', partOf: 1 });
-  const stove = store.add({ name: 'Kamina', usedWith: [1, 1] });
+  store.add({ name: 'Kamina' });
 
-  assert.deepEqual(stove.usedWith, [1]);
-  assert.deepEqual(relations(reopen()), [
-    [1, 'Kaminateltta', null, [3]],
-    [2, 'Ulkoteltta', 1, []],
-    [3, 'Kamina', null, [1]],
+  assert.deepEqual(wholes(reopen()), [
+    [1, 'Kaminateltta', null],
+    [2, 'Ulkoteltta', 1],
+    [3, 'Kamina', null],
   ]);
 });
 
-test('update makes the links of an item exactly the ones given', () => {
+test('removing a whole removes its parts and their parts', () => {
   const store = open();
   store.add({ name: 'Kaminateltta' });
-  store.add({ name: 'Kamina', usedWith: [1] });
-  store.add({ name: 'Kipinäsuoja', usedWith: [1] });
-
-  store.update(1, { name: 'Kaminateltta', usedWith: [2] });
-
-  assert.deepEqual(relations(store), [
-    [1, 'Kaminateltta', null, [2]],
-    [2, 'Kamina', null, [1]],
-    [3, 'Kipinäsuoja', null, []],
-  ]);
-});
-
-test('removing a whole removes its parts, their parts and the links to them', () => {
-  const store = open();
-  store.add({ name: 'Kaminateltta' });
-  store.add({ name: 'Kamina', usedWith: [1] });
+  store.add({ name: 'Kamina' });
   store.add({ name: 'Salko', partOf: 1 });
   store.add({ name: 'Pesä', partOf: 2 });
-  store.add({ name: 'Pesän arina', partOf: 4, usedWith: [1] });
+  store.add({ name: 'Pesän arina', partOf: 4 });
 
   assert.equal(store.remove(2), true);
-  assert.deepEqual(relations(store), [
-    [1, 'Kaminateltta', null, []],
-    [3, 'Salko', 1, []],
+  assert.deepEqual(wholes(store), [
+    [1, 'Kaminateltta', null],
+    [3, 'Salko', 1],
   ]);
 });
 
-test('relations to missing items, to the item itself or in a loop are rejected', () => {
+test('a whole that is missing, the item itself or one of its own parts is rejected', () => {
   const store = open();
   store.add({ name: 'Kaminateltta' });
   store.add({ name: 'Ulkoteltta', partOf: 1 });
   store.add({ name: 'Vetoketju', partOf: 2 });
-  const before = relations(store);
+  const before = wholes(store);
 
   assert.throws(() => store.add({ name: 'Salko', partOf: 99 }), ValidationError);
-  assert.throws(() => store.add({ name: 'Kamina', usedWith: [99] }), ValidationError);
   assert.throws(() => store.update(1, { name: 'Kaminateltta', partOf: 1 }), ValidationError);
   assert.throws(() => store.update(1, { name: 'Kaminateltta', partOf: 3 }), ValidationError);
-  assert.throws(() => store.update(1, { name: 'Kaminateltta', usedWith: [1] }), ValidationError);
-  assert.deepEqual(relations(store), before);
+  assert.deepEqual(wholes(store), before);
 });
 
 test('a loop of parts made in another program is reported with the items in it', () => {
@@ -580,7 +622,6 @@ test('the database itself refuses values and references that are not valid', () 
     "INSERT INTO items (name, weight_grams) VALUES ('Salko', -1)",
     "INSERT INTO items (name, purchased) VALUES ('Salko', '14.5.2021')",
     'UPDATE items SET part_of = 1 WHERE id = 1',
-    'INSERT INTO links (item_id, other_id) VALUES (1, 1)',
   ]) {
     assert.throws(() => editDirectly(sql), /constraint failed/, sql);
   }
@@ -620,15 +661,15 @@ test('items with ids are imported as a whole or not at all', () => {
   const store = open();
   const count = store.importItems([
     { id: 12, name: 'Ulkoteltta', partOf: 10 },
-    { id: 10, name: 'Kaminateltta', usedWith: [20] },
-    { id: 20, name: 'Kamina', usedWith: [10] },
+    { id: 10, name: 'Kaminateltta' },
+    { id: 20, name: 'Kamina' },
   ]);
 
   assert.equal(count, 3);
-  assert.deepEqual(relations(store), [
-    [10, 'Kaminateltta', null, [20]],
-    [12, 'Ulkoteltta', 10, []],
-    [20, 'Kamina', null, [10]],
+  assert.deepEqual(wholes(store), [
+    [10, 'Kaminateltta', null],
+    [12, 'Ulkoteltta', 10],
+    [20, 'Kamina', null],
   ]);
   assert.equal(store.add({ name: 'Salko' }).id, 21);
 

@@ -87,15 +87,22 @@ const migrations = [
 
   // What an item is, such as a shoe, when its name tells which one it is: "low-cut Altra".
   `ALTER TABLE items ADD COLUMN kind TEXT NOT NULL DEFAULT '' CHECK (kind = trim(kind));`,
+
+  // The owner dropped the links between items used together. An item belongs to another as its part.
+  `DROP TABLE links;`,
+
+  // The weight of an item weighed together with its parts, such as a bag with what is in it. It stands for
+  // the weights of the item and its parts added up, so that not every part has to be weighed.
+  `ALTER TABLE items ADD COLUMN weight_with_parts_grams INTEGER CHECK (weight_with_parts_grams >= 0);`,
 ];
 
 const columnNames = [
-  'name', 'group_name', 'kind', 'attributes', 'brand', 'weight_grams', 'quantity', 'location', 'purchased', 'price', 'notes',
-  'part_of',
+  'name', 'group_name', 'kind', 'attributes', 'brand', 'weight_grams', 'weight_with_parts_grams', 'quantity', 'location',
+  'purchased', 'price', 'notes', 'part_of',
 ];
 const columnValues = item => [
-  item.name, item.group, item.kind, item.attributes, item.brand, item.weightGrams, item.quantity,
-  item.location, item.purchased, item.price, item.notes, item.partOf,
+  item.name, item.group, item.kind, item.attributes, item.brand, item.weightGrams, item.weightWithPartsGrams,
+  item.quantity, item.location, item.purchased, item.price, item.notes, item.partOf,
 ];
 const placeholders = count => Array(count).fill('?').join(', ');
 
@@ -134,14 +141,6 @@ function price(value) {
 function reference(value, label) {
   if (!Number.isInteger(value) || value < 1) throw new ValidationError(`${label} pitää olla varusteen id.`);
   return value;
-}
-
-function references(value) {
-  if (value === undefined || value === null) return [];
-  if (!Array.isArray(value)) {
-    throw new ValidationError('Yhdessä käytettävien varusteiden (usedWith) pitää olla lista id:itä.');
-  }
-  return [...new Set(value.map(id => reference(id, 'Yhdessä käytettävän varusteen (usedWith)')))];
 }
 
 /** The values of a text that has commas between them, trimmed and without the empty ones. */
@@ -188,19 +187,19 @@ export function normalizeItem(input) {
     attributes: sortedList(input.attributes, 'Ominaisuuksien'),
     brand: text(input.brand, 'Merkin'),
     weightGrams: input.weightGrams == null ? null : wholeNumber(input.weightGrams, 'Painon'),
+    weightWithPartsGrams:
+      input.weightWithPartsGrams == null ? null : wholeNumber(input.weightWithPartsGrams, 'Osineen punnitun painon'),
     quantity: input.quantity == null ? 1 : wholeNumber(input.quantity, 'Määrän'),
     location: text(input.location, 'Säilytyspaikan'),
     purchased: input.purchased == null || input.purchased === '' ? null : date(input.purchased),
     price: input.price == null ? null : price(input.price),
     notes: text(input.notes, 'Huomautusten'),
     partOf: input.partOf == null ? null : reference(input.partOf, 'Kokonaisuuden (partOf)'),
-    usedWith: references(input.usedWith),
   };
 }
 
 /**
- * The database is one SQLite file. Parts point to their whole with items.part_of, and a link between two
- * items used together is one row in links. Items are returned with usedWith listing the link on both items.
+ * The database is one SQLite file. Parts point to their whole with items.part_of.
  */
 export class GearStore {
   #db;
@@ -237,7 +236,6 @@ export class GearStore {
         .prepare(`INSERT INTO items (${columnNames.join(', ')}) VALUES (${placeholders(columnNames.length)})`)
         .run(...columnValues(fields));
       const id = Number(lastInsertRowid);
-      this.#setLinks(id, fields.usedWith);
       return this.#read().find(item => item.id === id);
     });
   }
@@ -250,14 +248,13 @@ export class GearStore {
       this.#checkReferences(id, fields);
       const assignments = columnNames.map(column => `${column} = ?`).join(', ');
       this.#db.prepare(`UPDATE items SET ${assignments} WHERE id = ?`).run(...columnValues(fields), id);
-      this.#setLinks(id, fields.usedWith);
       return this.#read().find(item => item.id === id);
     });
   }
 
   /**
-   * Removes the item; the database removes its parts, photos and links with it. Returns false
-   * when the id is unknown.
+   * Removes the item; the database removes its parts and photos with it. Returns false when the id is
+   * unknown.
    */
   remove(id) {
     return this.#transaction(() => this.#db.prepare('DELETE FROM items WHERE id = ?').run(id).changes > 0);
@@ -321,10 +318,6 @@ export class GearStore {
         `INSERT INTO items (id, ${columnNames.join(', ')}) VALUES (${placeholders(columnNames.length + 1)})`,
       );
       for (const item of items) insert.run(item.id, ...columnValues(item));
-      const link = this.#db.prepare('INSERT OR IGNORE INTO links (item_id, other_id) VALUES (?, ?)');
-      for (const item of items) {
-        for (const other of item.usedWith) link.run(Math.min(item.id, other), Math.max(item.id, other));
-      }
       this.#checkNoLoops();
     });
     return items.length;
@@ -383,11 +376,6 @@ export class GearStore {
 
   #read() {
     const append = (lists, id, value) => lists.set(id, [...(lists.get(id) ?? []), value]);
-    const usedWith = new Map();
-    for (const row of this.#db.prepare('SELECT item_id, other_id FROM links').all()) {
-      append(usedWith, row.item_id, row.other_id);
-      append(usedWith, row.other_id, row.item_id);
-    }
     // Only what is needed to list the photos; the images are read one at a time with getPhoto.
     const photos = new Map();
     for (const row of this.#db.prepare('SELECT id, item_id, caption FROM photos ORDER BY id').all()) {
@@ -395,16 +383,13 @@ export class GearStore {
     }
     return this.#db
       .prepare(
-        `SELECT id, name, group_name AS "group", kind, attributes, brand, weight_grams AS weightGrams, quantity, location,
-                purchased, price, notes, part_of AS partOf
+        `SELECT id, name, group_name AS "group", kind, attributes, brand, weight_grams AS weightGrams,
+                weight_with_parts_grams AS weightWithPartsGrams, quantity, location, purchased, price, notes,
+                part_of AS partOf
          FROM items ORDER BY id`,
       )
       .all()
-      .map(row => ({
-        ...row,
-        photos: photos.get(row.id) ?? [],
-        usedWith: (usedWith.get(row.id) ?? []).sort((a, b) => a - b),
-      }));
+      .map(row => ({ ...row, photos: photos.get(row.id) ?? [] }));
   }
 
   #exists(id) {
@@ -426,12 +411,8 @@ export class GearStore {
     return found !== undefined;
   }
 
-  /** Checks the relations of a changed item, or of a new one when id is null. */
+  /** Checks the whole of a changed item, or of a new one when id is null. */
   #checkReferences(id, fields) {
-    for (const other of fields.usedWith) {
-      if (other === id) throw new ValidationError('Varustetta ei voi merkitä käytettäväksi itsensä kanssa.');
-      if (!this.#exists(other)) throw new ValidationError(`Yhdessä käytettävää varustetta ${other} ei ole.`);
-    }
     if (fields.partOf === null) return;
     if (!this.#exists(fields.partOf)) throw new ValidationError(`Kokonaisuutta ${fields.partOf} ei ole.`);
     if (id !== null && this.#isWholeOrAbove(id, fields.partOf)) {
@@ -457,11 +438,5 @@ export class GearStore {
         `Tietokannassa ${this.file} on osien kehä, jossa varuste on oman osansa osa: ${names}. Korjaa sarake part_of.`,
       );
     }
-  }
-
-  #setLinks(id, others) {
-    this.#db.prepare('DELETE FROM links WHERE item_id = ? OR other_id = ?').run(id, id);
-    const insert = this.#db.prepare('INSERT INTO links (item_id, other_id) VALUES (?, ?)');
-    for (const other of others) insert.run(Math.min(id, other), Math.max(id, other));
   }
 }
