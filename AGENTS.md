@@ -1,9 +1,9 @@
 # Ohjeet tekoälyavustajalle
 
 Retkivarusteet on omistajan henkilökohtainen ohjelma retkeilyvarusteiden kirjanpitoon: paikallinen
-Node-palvelin, selainkäyttöliittymä ja SQLite-tietokanta. Rakenne, kentät, rajapinta ja käyttö ovat
-tiedostossa [README.md](./README.md). Lue se ensin. Tässä tiedostossa on vain se, mitä siitä ja koodista
-ei näe.
+Node-palvelin, selainkäyttöliittymä ja SQLite-tietokanta. Lue ensin [README.md](./README.md).
+Rakenne, kentät, rajapinta ja tarkemmat käyttöohjeet ovat [OHJE.md](./OHJE.md)-tiedostossa.
+Tässä tiedostossa on vain se, mitä ohjeista ja koodista ei näe.
 
 ## Pysyvät päätökset
 
@@ -25,8 +25,8 @@ ei näe.
 - **Käyttöliittymän logiikka pidetään erillään Reactista** tiedostossa [ui/src/model.ts](./ui/src/model.ts),
   jotta sitä voi testata Noden testiajurilla ilman selainta ja ilman testikirjastoja. Node ajaa
   TypeScriptin poistamalla tyypit: tuonneissa on pääte `.ts`, eikä koodissa käytetä `enum`ia tai muuta,
-  mitä ei voi poistaa. Tämä ja muut siirrossa tehdyt valinnat ovat README:n kohdassa "Käyttöliittymän
-  siirrossa tehdyt valinnat"; omistaja ei ole vielä ottanut niihin kantaa.
+  mitä ei voi poistaa. Muut siirrossa tehdyt valinnat ovat
+  [kehityshistoriassa](./KEHITYSHISTORIA.md#käyttöliittymän-siirrossa-tehdyt-valinnat).
 - **Tietokannan rakennetta muutetaan vain lisäämällä uusi alkio listaan `migrations`** tiedostossa
   [src/store.js](./src/store.js). Käytössä ollutta alkiota ei muuteta, koska omistajan kanta on jo ajanut
   sen. Rakennetta on tarkoitus laajentaa vähitellen, ja siksi JSON-tiedostosta siirryttiin SQLiteen.
@@ -54,7 +54,7 @@ ei näe.
 - **Listassa on ensin ryhmä, sitten laji ja sitten nimi.** Omistajan määrittely 27.12.2026: laji kertoo,
   mikä varuste on, ja nimi, mikä niistä (laji `kenkä`, nimi `matalavartinen Altra`). Kenttä on
   rajapinnassa `kind` ja tietokannassa `items.kind`. Omistaja pyysi ehdottamaan nimelle "laji" parempaa,
-  jos sellainen löytyy, myös myöhemmin; avustajan ehdotus **Tyyppi** on README:n kohdassa "Lajin jatko",
+  jos sellainen löytyy, myös myöhemmin; avustajan ehdotus **Tyyppi** on [kehityshistoriassa](./KEHITYSHISTORIA.md#lajin-jatko),
   eikä nimeä ole vaihdettu. Osien sisennys ja avausnuoli ovat sarakkeessa **Nimi**, vaikka se ei ole
   ensimmäinen.
 - **Nimestä ei eroteta lajia.** Omistaja määritteli 27.12.2026, että nimi `tarp, Amok` tarkoittaa lajia
@@ -153,11 +153,12 @@ ei näe.
 
 ## Työtavat
 
-- Dokumentaatio on osa jokaista muutosta. Päivitä README samassa tehtävässä, myös kohdat "Mitä on
-  kokeiltu" ja "Ei kokeiltu". Kirjaa vain se, minkä varmistit. Komentorivityökalun käyttöohje on myös
+- Dokumentaatio on osa jokaista muutosta. Päivitä README ja tarkemmat ohjeet siltä osin kuin nykyinen
+  toiminta muuttuu. Kirjaa kokeilut ja niiden rajaukset [kehityshistoriaan](./KEHITYSHISTORIA.md#mitä-on-kokeiltu),
+  ei README:hen. Komentorivityökalun käyttöohje on myös
   tiedoston alussa kommenttina (`src/main.js`, `src/dump.js`).
-- Omistajan kuvaamat suunnitelmat ja myöhemmäksi jätetyt asiat kirjataan README:n kohtaan "Seuraavaksi".
-  Se on avointen asioiden ainoa lista.
+- Omistajan kuvaamat suunnitelmat ja myöhemmäksi jätetyt asiat kirjataan
+  [OHJE.md:n kohtaan Seuraavaksi](./OHJE.md#seuraavaksi). Se on avointen asioiden ainoa lista.
 - Testit: `npm test`. Lisää testi uudelle käytökselle. Testit käyttävät väliaikaisia tiedostoja eivätkä
   tarvitse käännettyä käyttöliittymää. Käyttöliittymän muutoksen jälkeen aja myös `npm run typecheck`.
 - Käyttöliittymän muutos kokeillaan selaimessa, ei pelkillä testeillä. Omistaja käyttää Firefoxia ja Edgeä.
